@@ -2,6 +2,14 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.0.1] - 2026-12-20
+
+### Changed
+- **Menu bar defaults to rolling `LAeq` average (`Bar: Avg`)**: Displays the smoothed rolling `1m` acoustic average in the menu bar out of the box (reducing moment-to-moment jitter while automatically switching to live dBA during an active red warning pill). Still 1-click toggleable back to `Bar: Live` in the popover or via `quietbar://bar/live`.
+- Updated the interactive web demo and documentation to reflect `Bar: Avg` as the default menu bar mode.
+
+**Assets**: `QuietBar-1.0.1-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.0.0] - 2026-12-20
 
 ### Initial Release

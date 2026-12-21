@@ -31,9 +31,9 @@
     "alternateName": "QuietBar for macOS Menu Bar",
     "description": "Free, MIT open-source native macOS menu bar room noise and loudness guard (dBA) engineered in pure Objective-C + C with direct CoreAudio HAL capture, 13.5 MB physical footprint, 0.0% standby / 0.1% active CPU, IEC 61672-1 A-weighting, and rolling LAeq averaging.",
     "url": "https://mustafasahin0.github.io/QuietBar/",
-    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.0-universal.dmg",
+    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.1-universal.dmg",
     "codeRepository": "https://github.com/mustafasahin0/QuietBar",
-    "softwareVersion": "1.0.0",
+    "softwareVersion": "1.0.1",
     "operatingSystem": "macOS 13.0 or later (Apple Silicon & Intel)",
     "applicationCategory": "UtilitiesApplication",
     "applicationSubCategory": "Sound Level Meter & Loudness Guard",
@@ -60,7 +60,7 @@
       "100% local IEC 61672-1 A-weighted room dBA metering via direct CoreAudio HAL",
       "13.3 MB standby / 13.5 MB active physical footprint and 0.0% standby / 0.1% active CPU",
       "Automatic -12 dB near-field MacBook speaker compensation and macOS mic gain compensation",
-      "Zero-overhead rolling LAeq acoustic average across 30s, 1m, and 5m windows with Bar: Live/Avg toggle",
+      "Zero-overhead rolling LAeq acoustic average across 30s, 1m, and 5m windows (default in menu bar, toggleable Bar: Avg/Live)",
       "Event-driven Auto (Playing) mode tears down mic when silent or on headphones (Bluetooth-safe)",
       "Pulsing red menu bar alert and non-activating floating HUD warning banner with 1-click Lower Volume (-15%) and Snooze 15m",
       "Quick presets (Night 55 dB, Apt 65 dB, Day 75 dB), 35-90 dB custom slider, and automatic Night Quiet Hours",
@@ -593,21 +593,21 @@
       <header class="hero">
         <img class="hero-icon" src="icon.png" alt="QuietBar macOS Icon" width="96" height="96" />
         <div>
-          <span class="pill-tag"><span class="dot"></span> v1.0.0 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
+          <span class="pill-tag"><span class="dot"></span> v1.0.1 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
         </div>
         <h1>Know when your Mac gets<br/>too loud for neighbors.</h1>
         <p class="subtitle">
           Measures real IEC 61672-1 A-weighted room loudness (dBA) and rolling <code>LAeq</code> average in your macOS menu bar — then warns you with a 1-click <strong>Lower Volume</strong> HUD before a noise complaint happens.
         </p>
         <div class="cta-row">
-          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.0-universal.dmg">
+          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.1-universal.dmg">
             ↓ Download QuietBar.dmg
           </a>
           <a id="source-btn" class="btn btn-secondary" href="https://github.com/mustafasahin0/QuietBar" target="_blank" rel="noopener">
             View Source
           </a>
         </div>
-        <p class="meta-note">v1.0.0 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
+        <p class="meta-note">v1.0.1 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
       </header>
 
       <!-- Live Interactive Simulator -->
@@ -621,7 +621,7 @@
           </div>
           <div class="macos-right">
             <button id="bar-btn" class="menubar-db" title="Click to snooze / inspect">
-              <span id="bar-txt">54 dB</span>
+              <span id="bar-txt">52 dB</span>
               <span id="bar-hair" class="menubar-hair"><span id="bar-hair-fill"></span></span>
             </button>
             <span style="font-size:12px;opacity:0.7;">94%</span>
@@ -676,7 +676,7 @@
 
             <div class="qb-row">
               <button id="pop-avg-btn" class="qb-pill" style="flex:1.8;">Avg 1m · 52 dB</button>
-              <button id="pop-bar-btn" class="qb-pill">Bar: Live</button>
+              <button id="pop-bar-btn" class="qb-pill sel">Bar: Avg</button>
             </div>
 
             <div>
@@ -820,7 +820,7 @@ cd QuietBar && make install</pre>
       let nightOn = true;
       let winIdx = 1; // 0: 30s, 1: 1m, 2: 5m
       const wins = ['30s', '1m', '5m'];
-      let barShowsAvg = false;
+      let barShowsAvg = true;
       let overSec = 0;
       let warning = false;
 

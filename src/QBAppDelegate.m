@@ -107,7 +107,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     if ([ver isKindOfClass:[NSString class]] && ver.length > 0) {
         snprintf(_versionText, sizeof(_versionText), "v%s", ver.UTF8String);
     } else {
-        strlcpy(_versionText, "v1.0.0", sizeof(_versionText));
+        strlcpy(_versionText, "v1.0.1", sizeof(_versionText));
     }
 
     // Fixed-width status bar item (zero horizontal jitter)
@@ -229,7 +229,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     _avgWindowSec = aw ? qb_clamp_avg_window_sec(aw.intValue) : kQBAvgWindow1m;
 
     NSNumber *ba = [ud objectForKey:kPrefMenuBarShowsAvg];
-    _menuBarShowsAvg = ba ? ba.boolValue : NO;
+    _menuBarShowsAvg = ba ? ba.boolValue : YES;
 }
 
 - (void)savePreferences {

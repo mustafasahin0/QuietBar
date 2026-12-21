@@ -82,9 +82,10 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         _snap.baseThresholdDB = kQBPresetApartmentDB;
         _snap.activeThresholdDB = kQBPresetApartmentDB;
         _snap.avgWindowSec = kQBAvgWindow1m;
+        _snap.menuBarShowsAvg = true;
         _snap.quietStartHour = kQBDefaultQuietStartHr;
         _snap.quietEndHour = kQBDefaultQuietEndHr;
-        strlcpy(_snap.versionText, "v1.0.0", sizeof(_snap.versionText));
+        strlcpy(_snap.versionText, "v1.0.1", sizeof(_snap.versionText));
     }
     return self;
 }
@@ -749,7 +750,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     } else if (_hoveredHit == kQBHitAvgWindow) {
         strlcpy(hintBuf, "Click to cycle avg window (30s / 1m / 5m)", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitBarSource) {
-        strlcpy(hintBuf, _snap.menuBarShowsAvg ? "Menu bar shows rolling Avg (click for Live)" : "Click to show rolling Avg in menu bar", sizeof(hintBuf));
+        strlcpy(hintBuf, _snap.menuBarShowsAvg ? "Menu bar shows rolling Avg (click for Live)" : "Menu bar shows Live dB (click for Avg)", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitSlider) {
         strlcpy(hintBuf, "Drag to set custom dBA limit", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitModeAuto) {

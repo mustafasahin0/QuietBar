@@ -10,7 +10,7 @@ QuietBar is a pure Objective-C + C (`AppKit` + `CoreAudio` + `QuartzCore`) menu 
 - Users looking for the lowest-CPU, lowest-memory native macOS decibel meter (no Electron, no SwiftUI, no `AVAudioEngine`, no cloud/audio recording, no subscriptions).
 - Late-night listeners who want automatic stricter Night Quiet Hours (`22:00–08:00`) and a 1-click **Lower Volume (-15%)** floating HUD banner that works over full-screen video without stealing focus.
 
-## Measured Resource Benchmarks (v1.0.0)
+## Measured Resource Benchmarks (v1.0.1)
 
 - **Standby Physical Memory (`footprint`)**: 13.3 MB (`~0.1%` RAM)
 - **Active Mic Monitoring Memory (`footprint`)**: 13.5 MB (`13.5 MB` peak; `17.1 MB` while popover is open)
@@ -22,7 +22,7 @@ QuietBar is a pure Objective-C + C (`AppKit` + `CoreAudio` + `QuartzCore`) menu 
 ## Core Features
 
 - **100% local IEC 61672-1 A-weighted room dBA**: 3-section bilinear pre-warped biquad filter tuned dynamically to hardware sample rate, automatic **-12 dB** built-in speaker near-field → ~1m room compensation, automatic macOS mic input-gain compensation, and `-25..+15 dB` manual calibration trim.
-- **Zero-overhead rolling acoustic average (`LAeq`)**: Static `2.4 KB` timestamped 1-second ring buffer across selectable `30s` / `1m` / `5m` windows with a 1-click `Bar: Live` / `Bar: Avg` menu bar toggle and subtle meter marker tick.
+- **Zero-overhead rolling acoustic average (`LAeq`)**: Static `2.4 KB` timestamped 1-second ring buffer across selectable `30s` / `1m` / `5m` windows, shown in the menu bar by default (`Bar: Avg`, 1-click toggle to `Bar: Live`) and as a subtle meter marker tick.
 - **Event-driven Auto (Playing) mode & Bluetooth-safe**: Explicitly targets the built-in MacBook mic (never hijacking AirPods/Bluetooth headsets into HFP call mode) and tears down capture automatically when silent or when headphones connect (orange mic dot off, `0.0%` CPU). Also supports an **Always On** room monitor toggle.
 - **Anti-spam sustained warning + floating HUD banner**: 1.0s Slow weighting + 3-second sustained trigger, 4 dB auto-clear hysteresis, and 45s dismiss cooldown. Triggers a pulsing red menu bar pill and a non-activating top-right HUD banner with **1-click Lower Volume (-15%)**, **Snooze 15m**, and automatic quiet dismissal.
 - **Quick presets, custom slider & Night Quiet Hours**: `Night (55 dB)`, `Apt (65 dB)`, `Day (75 dB)` presets, `35–90 dB` slider, automatic `22:00–08:00` Night Quiet Hours (clickable start/end hours), Launch at Login (`SMAppService`), and out-of-process `/usr/bin/curl` strict-HTTPS GitHub Releases update checker.
@@ -47,7 +47,7 @@ QuietBar is a pure Objective-C + C (`AppKit` + `CoreAudio` + `QuartzCore`) menu 
 
 ## Specifications & Links
 
-- **Version**: 1.0.0
+- **Version**: 1.0.1
 - **Platform**: macOS 13.0 or later (Universal: Apple Silicon & Intel)
 - **Price & License**: Free, MIT License
 - **Website & Interactive Demo**: https://mustafasahin0.github.io/QuietBar/
