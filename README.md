@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.2-universal.dmg"><strong>Download DMG (Universal · Apple Silicon &amp; Intel)</strong></a>
+  <a href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.3-universal.dmg"><strong>Download DMG (Universal · Apple Silicon &amp; Intel)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://mustafasahin0.github.io/QuietBar/"><strong>Live Website &amp; Interactive Demo</strong></a>
   &nbsp;·&nbsp;
@@ -59,7 +59,7 @@ Listening to a quiet podcast makes you turn up your speakers — then a loud tra
 - **Auto (Playing) vs Always On**: Automatically monitors when speakers play (and whenever the popover is open so you can test thresholds live), or switch to **Always On** for external speakers/TV/room monitoring.
 - **Quick Menu Bar Shortcuts**: **Right-click / `⌥`-click / `⌃`-click** the menu bar readout to toggle 15-minute Snooze.
 - **`quietbar://` URL Automation**: Trigger controls from Apple Shortcuts, Raycast, Alfred, or Terminal (`quietbar://open`, `quietbar://preset/night`, `quietbar://limit/55`, `quietbar://snooze/30m`, `quietbar://resume`, `quietbar://mode/auto`, `quietbar://mode/always`, `quietbar://avg/30s|1m|5m`, `quietbar://bar/live|avg`, `quietbar://lower`).
-- **Zero-Overhead Update Check**: Runs a single out-of-process `/usr/bin/curl` strict-HTTPS `HEAD` check (zero `CFNetwork`/`NSURLSession` in RAM) once after launch and on-demand from the popover footer (`v1.0.2 · Update`), opening GitHub Releases when a newer version is available.
+- **Zero-Overhead Update Check**: Runs a single out-of-process `/usr/bin/curl` strict-HTTPS `HEAD` check (zero `CFNetwork`/`NSURLSession` in RAM) once after launch and on-demand from the popover footer (`v1.0.3 · Update`), opening GitHub Releases when a newer version is available.
 
 ---
 
@@ -75,7 +75,7 @@ brew upgrade --cask quietbar
 ```
 
 ### Option 2: Download Release DMG
-1. Download [`QuietBar-1.0.2-universal.dmg`](https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.2-universal.dmg) from [Releases](https://github.com/mustafasahin0/QuietBar/releases/latest).
+1. Download [`QuietBar-1.0.3-universal.dmg`](https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.3-universal.dmg) from [Releases](https://github.com/mustafasahin0/QuietBar/releases/latest).
 2. Open the DMG and drag **QuietBar** into **Applications**.
 
 > **First launch (unsigned open-source build):** Because this free project is ad-hoc signed rather than notarized with a paid Apple Developer account, macOS will ask you to approve it on first launch. Open **System Settings → Privacy & Security** and click **Open Anyway** (or right-click `QuietBar.app` → **Open**). Then click QuietBar in the menu bar and click **Allow Microphone Access**.
@@ -94,7 +94,7 @@ Other Make targets:
 - `make test` — run pure-C unit tests (IEC A-weighting, dBA calibration, alert state machine, Quiet Hours, rolling LAeq, URL parser, update checker)
 - `make icon` — regenerate `Resources/AppIcon.icns` & `docs/icon.png` from `scripts/make_icon.m`
 - `make preview` — regenerate `docs/preview.png` from `scripts/make_preview.m`
-- `make dmg` — build `dist/QuietBar-1.0.2-universal.dmg`
+- `make dmg` — build `dist/QuietBar-1.0.3-universal.dmg`
 - `make clean` — remove build artifacts
 
 ---

@@ -292,6 +292,79 @@ static void test_quiet_hours_and_boundaries(void) {
     EXPECT_EQ_INT(qb_seconds_until_next_boundary(21, 30, 0, 22, 8), 1800);  // 30m to 22:00
     EXPECT_EQ_INT(qb_seconds_until_next_boundary(23, 0,  0, 22, 8), 32400); // 9h to 08:00
     EXPECT_EQ_INT(qb_seconds_until_next_boundary(7,  59, 45, 22, 8), 15);   // 15s to 08:00
+
+    // Quiet Hours window IDs (overnight, midnight, New Year, leap day, schedule change, same-day)
+    EXPECT_TRUE(qb_quiet_window_id(2026, 12, 20, 14, 22, 8) == 0);
+    EXPECT_TRUE(qb_quiet_window_id(2026, 12, 21, 8,  22, 8) == 0);
+    EXPECT_TRUE(qb_quiet_window_id(2026, 12, 20, 22, 22, 22) == 0);
+
+    int64_t wDec20Eve = qb_quiet_window_id(2026, 12, 20, 23, 22, 8);
+    int64_t wDec21Morn = qb_quiet_window_id(2026, 12, 21, 2, 22, 8);
+    int64_t wDec21Eve = qb_quiet_window_id(2026, 12, 21, 22, 22, 8);
+    EXPECT_TRUE(wDec20Eve > 0);
+    EXPECT_TRUE(wDec20Eve == wDec21Morn);
+    EXPECT_TRUE(wDec21Eve > 0 && wDec21Eve != wDec20Eve);
+
+    // New Year's Eve overnight rollover
+    int64_t wNyeEve = qb_quiet_window_id(2026, 12, 31, 23, 22, 8);
+    int64_t wNydMorn = qb_quiet_window_id(2027, 1, 1, 3, 22, 8);
+    int64_t wNydEve = qb_quiet_window_id(2027, 1, 1, 22, 22, 8);
+    EXPECT_TRUE(wNyeEve > 0 && wNyeEve == wNydMorn);
+    EXPECT_TRUE(wNydEve > 0 && wNydEve != wNyeEve);
+
+    // Leap day & non-leap Feb->Mar rollovers
+    int64_t wLeapEve = qb_quiet_window_id(2024, 2, 29, 23, 22, 8);
+    int64_t wLeapMorn = qb_quiet_window_id(2024, 3, 1, 1, 22, 8);
+    int64_t wPreLeapEve = qb_quiet_window_id(2024, 2, 28, 23, 22, 8);
+    EXPECT_TRUE(wLeapEve > 0 && wLeapEve == wLeapMorn);
+    EXPECT_TRUE(wPreLeapEve > 0 && wPreLeapEve != wLeapEve);
+
+    int64_t wNonLeapEve = qb_quiet_window_id(2025, 2, 28, 23, 22, 8);
+    int64_t wNonLeapMorn = qb_quiet_window_id(2025, 3, 1, 1, 22, 8);
+    EXPECT_TRUE(wNonLeapEve > 0 && wNonLeapEve == wNonLeapMorn);
+
+    // Same-day quiet window (01:00 - 06:00) & schedule-change invalidation
+    int64_t wSame1 = qb_quiet_window_id(2026, 12, 20, 1, 1, 6);
+    int64_t wSame5 = qb_quiet_window_id(2026, 12, 20, 5, 1, 6);
+    int64_t wSameNext = qb_quiet_window_id(2026, 12, 21, 1, 1, 6);
+    EXPECT_TRUE(wSame1 > 0 && wSame1 == wSame5);
+    EXPECT_TRUE(wSameNext > 0 && wSameNext != wSame1);
+    EXPECT_TRUE(qb_quiet_window_id(2026, 12, 20, 6, 1, 6) == 0);
+    EXPECT_TRUE(qb_quiet_window_id(2026, 12, 20, 23, 23, 8) != wDec20Eve);
+
+    // Window-scoped temporary tonight override resolution
+    bool isNight = false, isOverridden = false;
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, true, wDec20Eve, 0, 0, &isNight, &isOverridden), 55);
+    EXPECT_TRUE(isNight); EXPECT_FALSE(isOverridden);
+
+    EXPECT_EQ_INT(qb_resolve_threshold_db(48, 55, true, wDec20Eve, 0, 0, &isNight, &isOverridden), 48);
+    EXPECT_TRUE(isNight); EXPECT_FALSE(isOverridden);
+
+    // Override tonight to Apt 65 or Day 75 (works across midnight in same window)
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, true, wDec21Morn, wDec20Eve, 65, &isNight, &isOverridden), 65);
+    EXPECT_FALSE(isNight); EXPECT_TRUE(isOverridden);
+
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, true, wDec20Eve, wDec20Eve, 75, &isNight, &isOverridden), 75);
+    EXPECT_FALSE(isNight); EXPECT_TRUE(isOverridden);
+
+    // Stricter tonight adjustment (48 dB) stays Night-active without clobbering daytime 65 dB
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, true, wDec20Eve, wDec20Eve, 48, &isNight, &isOverridden), 48);
+    EXPECT_TRUE(isNight); EXPECT_FALSE(isOverridden);
+
+    // Raising tonight from strict base 45 dB up to Night 55 dB is a temporary override
+    EXPECT_EQ_INT(qb_resolve_threshold_db(45, 55, true, wDec20Eve, wDec20Eve, 55, &isNight, &isOverridden), 55);
+    EXPECT_FALSE(isNight); EXPECT_TRUE(isOverridden);
+
+    // Next night automatically ignores prior night's override and re-engages 55 dB
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, true, wDec21Eve, wDec20Eve, 75, &isNight, &isOverridden), 55);
+    EXPECT_TRUE(isNight); EXPECT_FALSE(isOverridden);
+
+    // Daytime (window == 0) or Quiet Hours disabled restores saved daytime base 65 dB
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, true, 0, wDec20Eve, 75, &isNight, &isOverridden), 65);
+    EXPECT_FALSE(isNight); EXPECT_FALSE(isOverridden);
+
+    EXPECT_EQ_INT(qb_resolve_threshold_db(65, 55, false, wDec20Eve, wDec20Eve, 75, &isNight, &isOverridden), 65);
+    EXPECT_FALSE(isNight); EXPECT_FALSE(isOverridden);
 }
 
 static void test_headphone_classifier(void) {

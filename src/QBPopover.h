@@ -19,6 +19,7 @@ typedef struct {
     int activeThresholdDB;
     bool quietHoursEnabled;
     bool quietHoursActiveNow;
+    bool nightOverrideActive;
     int quietStartHour;
     int quietEndHour;
     bool alwaysOnMode;

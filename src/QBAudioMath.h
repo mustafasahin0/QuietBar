@@ -172,6 +172,16 @@ int  qb_effective_threshold_db(int baseThresholdDB,
                                int startHour,
                                int endHour,
                                bool *outIsQuietHoursActive);
+int64_t qb_quiet_window_id(int year, int month, int day, int hour,
+                           int startHour, int endHour);
+int  qb_resolve_threshold_db(int baseThresholdDB,
+                             int nightThresholdDB,
+                             bool quietHoursEnabled,
+                             int64_t currentWindowId,
+                             int64_t overrideWindowId,
+                             int overrideThresholdDB,
+                             bool *outIsNightLimitActive,
+                             bool *outIsNightOverridden);
 int  qb_seconds_until_next_boundary(int nowHour, int nowMin, int nowSec,
                                     int startHour, int endHour);
 bool qb_is_headphone_device(uint32_t transportType,

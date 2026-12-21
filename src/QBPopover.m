@@ -86,7 +86,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         _snap.menuBarShowsAvg = true;
         _snap.quietStartHour = kQBDefaultQuietStartHr;
         _snap.quietEndHour = kQBDefaultQuietEndHr;
-        strlcpy(_snap.versionText, "v1.0.2", sizeof(_snap.versionText));
+        strlcpy(_snap.versionText, "v1.0.3", sizeof(_snap.versionText));
     }
     return self;
 }
@@ -127,6 +127,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                  snap->activeThresholdDB == _snap.activeThresholdDB &&
                  snap->quietHoursEnabled == _snap.quietHoursEnabled &&
                  snap->quietHoursActiveNow == _snap.quietHoursActiveNow &&
+                 snap->nightOverrideActive == _snap.nightOverrideActive &&
                  snap->quietStartHour == _snap.quietStartHour &&
                  snap->quietEndHour == _snap.quietEndHour &&
                  snap->alwaysOnMode == _snap.alwaysOnMode &&
@@ -577,39 +578,66 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     }
 
     // 4. Custom Threshold Label + Slider (35 - 90 dB)
-    const char *limTitle = _snap.quietHoursActiveNow ? "Night Limit Active" : "Noise Limit";
-    [self drawText:limTitle atPoint:NSMakePoint(12.0, 207.0) font:ctPill color:_snap.quietHoursActiveNow ? indigoCG : secFG inContext:ctx];
+    const char *limTitle;
+    CGColorRef limTitleCol;
+    if (_snap.quietHoursActiveNow) {
+        limTitle = "Night Limit Active";
+        limTitleCol = indigoCG;
+    } else if (_snap.nightOverrideActive) {
+        limTitle = "Night Overridden";
+        limTitleCol = amberCG;
+    } else {
+        limTitle = "Noise Limit";
+        limTitleCol = secFG;
+    }
+    [self drawText:limTitle atPoint:NSMakePoint(12.0, 207.0) font:ctPill color:limTitleCol inContext:ctx];
 
     char limVal[24];
-    if (_snap.quietHoursActiveNow && _snap.activeThresholdDB != _snap.baseThresholdDB) {
+    if ((_snap.quietHoursActiveNow || _snap.nightOverrideActive) &&
+        _snap.activeThresholdDB != _snap.baseThresholdDB) {
         snprintf(limVal, sizeof(limVal), "%d dB (Day %d)", _snap.activeThresholdDB, _snap.baseThresholdDB);
     } else {
-        snprintf(limVal, sizeof(limVal), "%d dB", _snap.baseThresholdDB);
+        snprintf(limVal, sizeof(limVal), "%d dB", _snap.activeThresholdDB);
     }
     CGFloat lvW = [self measureText:limVal font:ctBold];
     [self drawText:limVal atPoint:NSMakePoint(264.0 - lvW, 207.0) font:ctBold color:fg inContext:ctx];
 
-    // Slider track & fill
+    // Slider track & fill (synced to activeThresholdDB, indigo during Night enforcement)
+    CGColorRef activeAccent = _snap.quietHoursActiveNow ? indigoCG : blueCG;
     CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.16 : 0.12);
     [self fillRoundedRect:kSliderTrackRect radius:2.0 inContext:ctx];
 
-    CGFloat sliderNorm = (CGFloat)(_snap.baseThresholdDB - kQBMinThresholdDB) /
+    CGFloat sliderNorm = (CGFloat)(_snap.activeThresholdDB - kQBMinThresholdDB) /
                          (CGFloat)(kQBMaxThresholdDB - kQBMinThresholdDB);
     if (sliderNorm < 0.0) sliderNorm = 0.0;
     if (sliderNorm > 1.0) sliderNorm = 1.0;
 
     CGFloat knobX = kSliderTrackRect.origin.x + sliderNorm * kSliderTrackRect.size.width;
-    CGContextSetFillColorWithColor(ctx, blueCG);
+    CGContextSetFillColorWithColor(ctx, activeAccent);
     [self fillRoundedRect:NSMakeRect(kSliderTrackRect.origin.x, kSliderTrackRect.origin.y,
                                      MAX(4.0, knobX - kSliderTrackRect.origin.x), kSliderTrackRect.size.height)
                    radius:2.0 inContext:ctx];
+
+    // Subtle saved Daytime limit marker tick when active limit differs from saved Daytime limit
+    if (_snap.activeThresholdDB != _snap.baseThresholdDB) {
+        CGFloat dayNorm = (CGFloat)(_snap.baseThresholdDB - kQBMinThresholdDB) /
+                          (CGFloat)(kQBMaxThresholdDB - kQBMinThresholdDB);
+        if (dayNorm < 0.0) dayNorm = 0.0;
+        if (dayNorm > 1.0) dayNorm = 1.0;
+        CGFloat dayX = round(kSliderTrackRect.origin.x + dayNorm * kSliderTrackRect.size.width) - 1.0;
+        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
+                                 isDark ? 0.36 : 0.28);
+        [self fillRoundedRect:NSMakeRect(dayX, kSliderTrackRect.origin.y - 2.0,
+                                         2.0, kSliderTrackRect.size.height + 4.0)
+                       radius:1.0 inContext:ctx];
+    }
 
     // Slider thumb
     CGFloat knobR = (_draggingSlider || _hoveredHit == kQBHitSlider) ? 6.5 : 5.5;
     CGContextSetFillColorWithColor(ctx, whiteCG);
     CGContextAddArc(ctx, knobX, NSMidY(kSliderTrackRect), knobR, 0, 2.0 * M_PI, 0);
     CGContextFillPath(ctx);
-    CGContextSetStrokeColorWithColor(ctx, blueCG);
+    CGContextSetStrokeColorWithColor(ctx, activeAccent);
     CGContextSetLineWidth(ctx, 1.5);
     CGContextAddArc(ctx, knobX, NSMidY(kSliderTrackRect), knobR, 0, 2.0 * M_PI, 0);
     CGContextStrokePath(ctx);
@@ -618,17 +646,17 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     static const int kPresetVals[3] = { kQBPresetNightDB, kQBPresetApartmentDB, kQBPresetDaytimeDB };
     static const char *const kPresetTitles[3] = { "Night \xC2\xB7 55", "Apt \xC2\xB7 65", "Day \xC2\xB7 75" };
     for (int i = 0; i < 3; i++) {
-        BOOL selected = (_snap.baseThresholdDB == kPresetVals[i]);
+        BOOL selected = (_snap.activeThresholdDB == kPresetVals[i]);
         BOOL hovered = (_hoveredHit == (kQBHitPresetNight + i));
         if (selected) {
             CGContextSaveGState(ctx);
             CGContextSetAlpha(ctx, isDark ? 0.24 : 0.16);
-            CGContextSetFillColorWithColor(ctx, blueCG);
+            CGContextSetFillColorWithColor(ctx, activeAccent);
             [self fillRoundedRect:kPresetRects[i] radius:6.5 inContext:ctx];
             CGContextRestoreGState(ctx);
             CGContextSaveGState(ctx);
             CGContextSetAlpha(ctx, 0.55);
-            CGContextSetStrokeColorWithColor(ctx, blueCG);
+            CGContextSetStrokeColorWithColor(ctx, activeAccent);
             [self strokeRoundedRect:NSInsetRect(kPresetRects[i], 0.5, 0.5) radius:6.5 width:1.0 inContext:ctx];
             CGContextRestoreGState(ctx);
         } else {
@@ -639,7 +667,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         [self drawCenteredText:kPresetTitles[i]
                         inRect:kPresetRects[i]
                           font:(selected ? ctBold : ctPill)
-                         color:(selected ? blueCG : (hovered ? fg : secFG))
+                         color:(selected ? activeAccent : (hovered ? fg : secFG))
                      inContext:ctx];
     }
 
@@ -786,13 +814,25 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     } else if (_hoveredHit == kQBHitBarSource) {
         strlcpy(hintBuf, _snap.menuBarShowsAvg ? "Menu bar shows rolling Avg (click for Live)" : "Menu bar shows Live dB (click for Avg)", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitSlider) {
-        strlcpy(hintBuf, "Drag to set custom dBA limit", sizeof(hintBuf));
+        if (_snap.quietHoursActiveNow || _snap.nightOverrideActive) {
+            strlcpy(hintBuf, "Drag to set limit for tonight", sizeof(hintBuf));
+        } else {
+            strlcpy(hintBuf, "Drag to set custom dBA limit", sizeof(hintBuf));
+        }
+    } else if (_hoveredHit == kQBHitPresetNight && _snap.nightOverrideActive) {
+        snprintf(hintBuf, sizeof(hintBuf), "Resume %d dB Night limit", kQBPresetNightDB);
+    } else if ((_hoveredHit == kQBHitPresetApt || _hoveredHit == kQBHitPresetDay) && _snap.quietHoursActiveNow) {
+        strlcpy(hintBuf, "Override Night for tonight", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitModeAuto) {
         strlcpy(hintBuf, "0% CPU standby when silent/headphones", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitModeAlways) {
         strlcpy(hintBuf, "Monitor room noise continuously", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitQuietToggle) {
-        snprintf(hintBuf, sizeof(hintBuf), "Auto-enforce %d dB during night", kQBPresetNightDB);
+        if (_snap.nightOverrideActive) {
+            strlcpy(hintBuf, "Overridden tonight \xC2\xB7 click Off", sizeof(hintBuf));
+        } else {
+            snprintf(hintBuf, sizeof(hintBuf), "Auto-enforce %d dB during night", kQBPresetNightDB);
+        }
     } else if (_hoveredHit == kQBHitQuietHours) {
         strlcpy(hintBuf, "Click: start hr · Right-click: end hr", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitCalMinus || _hoveredHit == kQBHitCalPlus) {
@@ -919,9 +959,9 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     if (hit == kQBHitSlider) {
         _draggingSlider = YES;
         int db = [self thresholdForSliderX:pt.x];
-        if (db != _snap.baseThresholdDB) {
-            _snap.baseThresholdDB = db;
+        if (db != _snap.activeThresholdDB) {
             [self.delegate popoverDidSetThresholdDB:db];
+        } else {
             [self renderContents];
         }
         return;
@@ -1000,10 +1040,8 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     if (!_draggingSlider) return;
     NSPoint pt = [self convertPoint:event.locationInWindow fromView:nil];
     int db = [self thresholdForSliderX:pt.x];
-    if (db != _snap.baseThresholdDB) {
-        _snap.baseThresholdDB = db;
+    if (db != _snap.activeThresholdDB) {
         [self.delegate popoverDidSetThresholdDB:db];
-        [self renderContents];
     }
 }
 
@@ -1024,11 +1062,11 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         return;
     }
     if (keyCode == 126 || keyCode == 124) { // Up / Right
-        [self.delegate popoverDidSetThresholdDB:qb_clamp_threshold_db(_snap.baseThresholdDB + 1)];
+        [self.delegate popoverDidSetThresholdDB:qb_clamp_threshold_db(_snap.activeThresholdDB + 1)];
         return;
     }
     if (keyCode == 125 || keyCode == 123) { // Down / Left
-        [self.delegate popoverDidSetThresholdDB:qb_clamp_threshold_db(_snap.baseThresholdDB - 1)];
+        [self.delegate popoverDidSetThresholdDB:qb_clamp_threshold_db(_snap.activeThresholdDB - 1)];
         return;
     }
     if ([chars isEqualToString:@"q"]) {

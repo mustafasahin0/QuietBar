@@ -611,6 +611,74 @@ int qb_effective_threshold_db(int baseThresholdDB,
     return base;
 }
 
+static int64_t qb_days_from_civil(int y, int m, int d) {
+    if (m < 1) m = 1;
+    if (m > 12) m = 12;
+    if (d < 1) d = 1;
+    if (d > 31) d = 31;
+    y -= (m <= 2) ? 1 : 0;
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    int64_t yoe = (int64_t)y - era * 400;
+    int64_t mp  = (int64_t)m + (m > 2 ? -3 : 9);
+    int64_t doy = (153 * mp + 2) / 5 + (int64_t)d - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+int64_t qb_quiet_window_id(int year, int month, int day, int hour,
+                           int startHour, int endHour) {
+    int h = qb_clamp_hour(hour);
+    int s = qb_clamp_hour(startHour);
+    int e = qb_clamp_hour(endHour);
+    if (!qb_is_quiet_hours(h, s, e)) return 0;
+
+    int64_t daySerial = qb_days_from_civil(year, month, day);
+    if (s > e && h < e) {
+        // Morning half of an overnight window belongs to the evening it started
+        daySerial -= 1;
+    }
+    int64_t packedDay = daySerial + 100000;
+    if (packedDay < 1) packedDay = 1;
+    if (packedDay > 0x001FFFFFFFFFFFFFLL) packedDay = 0x001FFFFFFFFFFFFFLL;
+    return (packedDay << 10) | ((int64_t)s << 5) | (int64_t)e;
+}
+
+int qb_resolve_threshold_db(int baseThresholdDB,
+                            int nightThresholdDB,
+                            bool quietHoursEnabled,
+                            int64_t currentWindowId,
+                            int64_t overrideWindowId,
+                            int overrideThresholdDB,
+                            bool *outIsNightLimitActive,
+                            bool *outIsNightOverridden) {
+    int base  = qb_clamp_threshold_db(baseThresholdDB);
+    int night = qb_clamp_threshold_db(nightThresholdDB);
+    bool inWindow = quietHoursEnabled && (currentWindowId > 0);
+
+    if (!inWindow) {
+        if (outIsNightLimitActive) *outIsNightLimitActive = false;
+        if (outIsNightOverridden)  *outIsNightOverridden  = false;
+        return base;
+    }
+
+    int normalNightEff = (night < base) ? night : base;
+    if (overrideWindowId > 0 && overrideWindowId == currentWindowId) {
+        int ov = qb_clamp_threshold_db(overrideThresholdDB);
+        if (ov > normalNightEff) {
+            if (outIsNightLimitActive) *outIsNightLimitActive = false;
+            if (outIsNightOverridden)  *outIsNightOverridden  = true;
+            return ov;
+        }
+        if (outIsNightLimitActive) *outIsNightLimitActive = true;
+        if (outIsNightOverridden)  *outIsNightOverridden  = false;
+        return ov;
+    }
+
+    if (outIsNightLimitActive) *outIsNightLimitActive = true;
+    if (outIsNightOverridden)  *outIsNightOverridden  = false;
+    return normalNightEff;
+}
+
 int qb_seconds_until_next_boundary(int nowHour, int nowMin, int nowSec,
                                    int startHour, int endHour) {
     int s = qb_clamp_hour(startHour);

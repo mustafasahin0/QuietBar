@@ -2,6 +2,15 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.0.3] - 2026-12-20
+
+### Fixed & Improved
+- **Synced Night Hours active mode & slider UI**: While Night Hours is actively enforcing the `55 dB` limit, the **`Night · 55`** preset pill and threshold slider now sync to the active limit in indigo (matching **`Night Limit Active`**) with a subtle tick mark on the slider track showing your saved daytime limit.
+- **Window-scoped temporary tonight override**: Manually selecting **`Apt · 65`**, **`Day · 75`**, dragging the slider, stepping with arrow keys, or invoking `quietbar://preset/...` / `quietbar://limit/...` during active Night Hours now switches the limit immediately for tonight only (`Night Overridden`) while preserving your saved daytime limit, keeping **`Night Hours: On`**, and automatically restoring your schedule at end of Night Hours and next night. Clicking **`Night · 55`** immediately re-engages the Night limit.
+- Added pure-C unit tests for quiet-hours window IDs (across midnight, New Year's Eve, leap days, same-day windows, and schedule edits) and temporary override resolution, with zero CPU or memory overhead.
+
+**Assets**: `QuietBar-1.0.3-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.0.2] - 2026-12-20
 
 ### Changed

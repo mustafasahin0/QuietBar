@@ -17,6 +17,8 @@ static NSString *const kPrefAlwaysOnMode     = @"AlwaysOnMode";
 static NSString *const kPrefQuietHoursOn     = @"QuietHoursEnabled";
 static NSString *const kPrefQuietStartHour   = @"QuietStartHour";
 static NSString *const kPrefQuietEndHour     = @"QuietEndHour";
+static NSString *const kPrefNightOverrideWin = @"NightOverrideWindowId";
+static NSString *const kPrefNightOverrideDB  = @"NightOverrideThresholdDB";
 static NSString *const kPrefCalibrationTrim  = @"CalibrationTrimDB";
 static NSString *const kPrefAvgWindowSec     = @"AvgWindowSec";
 static NSString *const kPrefMenuBarShowsAvg  = @"MenuBarShowsAvg";
@@ -36,6 +38,16 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     if (outMin) *outMin = lt.tm_min;
     if (outSec) *outSec = lt.tm_sec;
     return lt.tm_hour;
+}
+
+static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
+    time_t nowT = time(NULL);
+    struct tm lt;
+    if (!localtime_r(&nowT, &lt)) {
+        return 0;
+    }
+    return qb_quiet_window_id(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour,
+                              startHour, endHour);
 }
 
 @interface QBAppDelegate () <QBPopoverDelegate, NSWindowDelegate>
@@ -77,6 +89,8 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     BOOL _quietHoursEnabled;
     int _quietStartHour;
     int _quietEndHour;
+    int64_t _nightOverrideWindowId;
+    int _nightOverrideThresholdDB;
     int _calibrationTrimDB;
     int _avgWindowSec;
     BOOL _menuBarShowsAvg;
@@ -101,6 +115,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
     [self loadPreferences];
+    [self clearExpiredNightOverrideIfNeeded];
     qb_tracker_init(&_tracker);
     qb_avg_init(&_rollingAvg);
 
@@ -108,7 +123,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     if ([ver isKindOfClass:[NSString class]] && ver.length > 0) {
         snprintf(_versionText, sizeof(_versionText), "v%s", ver.UTF8String);
     } else {
-        strlcpy(_versionText, "v1.0.2", sizeof(_versionText));
+        strlcpy(_versionText, "v1.0.3", sizeof(_versionText));
     }
 
     // Fixed-width status bar item (zero horizontal jitter)
@@ -223,6 +238,12 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     NSNumber *qe = [ud objectForKey:kPrefQuietEndHour];
     _quietEndHour = qe ? qb_clamp_hour(qe.intValue) : kQBDefaultQuietEndHr;
 
+    NSNumber *nowin = [ud objectForKey:kPrefNightOverrideWin];
+    _nightOverrideWindowId = nowin ? nowin.longLongValue : 0;
+
+    NSNumber *nodb = [ud objectForKey:kPrefNightOverrideDB];
+    _nightOverrideThresholdDB = nodb ? qb_clamp_threshold_db(nodb.intValue) : 0;
+
     NSNumber *cal = [ud objectForKey:kPrefCalibrationTrim];
     _calibrationTrimDB = cal ? qb_clamp_calibration_db(cal.intValue) : 0;
 
@@ -240,22 +261,47 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     [ud setBool:_quietHoursEnabled forKey:kPrefQuietHoursOn];
     [ud setInteger:_quietStartHour forKey:kPrefQuietStartHour];
     [ud setInteger:_quietEndHour forKey:kPrefQuietEndHour];
+    if (_nightOverrideWindowId > 0) {
+        [ud setObject:@(_nightOverrideWindowId) forKey:kPrefNightOverrideWin];
+        [ud setInteger:_nightOverrideThresholdDB forKey:kPrefNightOverrideDB];
+    } else {
+        [ud removeObjectForKey:kPrefNightOverrideWin];
+        [ud removeObjectForKey:kPrefNightOverrideDB];
+    }
     [ud setInteger:_calibrationTrimDB forKey:kPrefCalibrationTrim];
     [ud setInteger:_avgWindowSec forKey:kPrefAvgWindowSec];
     [ud setBool:_menuBarShowsAvg forKey:kPrefMenuBarShowsAvg];
 }
 
-- (int)activeThresholdDBOutIsNight:(BOOL * _Nullable)outIsNight {
-    int nowHour = qb_current_local_hour_min_sec(NULL, NULL);
+- (void)clearExpiredNightOverrideIfNeeded {
+    if (_nightOverrideWindowId <= 0) return;
+    int64_t curWinId = _quietHoursEnabled
+        ? qb_current_quiet_window_id(_quietStartHour, _quietEndHour)
+        : 0;
+    if (curWinId != _nightOverrideWindowId) {
+        _nightOverrideWindowId = 0;
+        _nightOverrideThresholdDB = 0;
+        [self savePreferences];
+    }
+}
+
+- (int)activeThresholdDBOutIsNight:(BOOL * _Nullable)outIsNight
+                     outOverridden:(BOOL * _Nullable)outOverridden {
+    int64_t curWinId = _quietHoursEnabled
+        ? qb_current_quiet_window_id(_quietStartHour, _quietEndHour)
+        : 0;
     bool nightActive = false;
-    int eff = qb_effective_threshold_db(_baseThresholdDB,
-                                        kQBPresetNightDB,
-                                        _quietHoursEnabled,
-                                        nowHour,
-                                        _quietStartHour,
-                                        _quietEndHour,
-                                        &nightActive);
+    bool nightOverridden = false;
+    int eff = qb_resolve_threshold_db(_baseThresholdDB,
+                                      kQBPresetNightDB,
+                                      _quietHoursEnabled ? true : false,
+                                      curWinId,
+                                      _nightOverrideWindowId,
+                                      _nightOverrideThresholdDB,
+                                      &nightActive,
+                                      &nightOverridden);
     if (outIsNight) *outIsNight = nightActive ? YES : NO;
+    if (outOverridden) *outOverridden = nightOverridden ? YES : NO;
     return eff;
 }
 
@@ -272,6 +318,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 
 - (void)handleSystemDidWake:(NSNotification *)note {
     (void)note;
+    [self clearExpiredNightOverrideIfNeeded];
     [self scheduleNextQuietHoursBoundary];
     [_audioEngine handleSystemDidWake];
     [self syncSnoozeExpiryTimer];
@@ -280,6 +327,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 
 - (void)handleClockDidChange:(NSNotification *)note {
     (void)note;
+    [self clearExpiredNightOverrideIfNeeded];
     [self scheduleNextQuietHoursBoundary];
     [self refreshAllUI];
 }
@@ -309,6 +357,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     dispatch_source_set_event_handler(t, ^{
         __strong typeof(weakSelf) s = weakSelf;
         if (!s) return;
+        [s clearExpiredNightOverrideIfNeeded];
         [s scheduleNextQuietHoursBoundary];
         [s refreshAllUI];
     });
@@ -434,7 +483,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     }
 
     BOOL isNight = NO;
-    int limitDB = [self activeThresholdDBOutIsNight:&isNight];
+    int limitDB = [self activeThresholdDBOutIsNight:&isNight outOverridden:NULL];
 
     BOOL isMonitoringNow = (capturing && _hasRawSample);
     if (isMonitoringNow) {
@@ -485,7 +534,8 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 
 - (void)refreshAllUI {
     BOOL isNight = NO;
-    int activeLimit = [self activeThresholdDBOutIsNight:&isNight];
+    BOOL isNightOverridden = NO;
+    int activeLimit = [self activeThresholdDBOutIsNight:&isNight outOverridden:&isNightOverridden];
     double now = qb_monotonic_now();
 
     BOOL permNeeded = (_audioEngine.permissionStatus != QBMicPermissionAuthorized);
@@ -578,6 +628,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
         snap.activeThresholdDB = activeLimit;
         snap.quietHoursEnabled = _quietHoursEnabled ? true : false;
         snap.quietHoursActiveNow = isNight ? true : false;
+        snap.nightOverrideActive = isNightOverridden ? true : false;
         snap.quietStartHour = _quietStartHour;
         snap.quietEndHour = _quietEndHour;
         snap.alwaysOnMode = _alwaysOnMode ? true : false;
@@ -783,16 +834,35 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 // QBPopoverDelegate
 // -----------------------------------------------------------------------------
 
-- (void)popoverDidSetThresholdDB:(int)db {
-    _baseThresholdDB = qb_clamp_threshold_db(db);
+- (void)applyUserThresholdDB:(int)db {
+    int clamped = qb_clamp_threshold_db(db);
+    int64_t curWinId = _quietHoursEnabled
+        ? qb_current_quiet_window_id(_quietStartHour, _quietEndHour)
+        : 0;
+    if (curWinId > 0) {
+        int normalNightEff = (kQBPresetNightDB < _baseThresholdDB) ? kQBPresetNightDB : _baseThresholdDB;
+        if (clamped == normalNightEff) {
+            _nightOverrideWindowId = 0;
+            _nightOverrideThresholdDB = 0;
+        } else {
+            _nightOverrideWindowId = curWinId;
+            _nightOverrideThresholdDB = clamped;
+        }
+    } else {
+        _baseThresholdDB = clamped;
+        _nightOverrideWindowId = 0;
+        _nightOverrideThresholdDB = 0;
+    }
     [self savePreferences];
     [self refreshAllUI];
 }
 
+- (void)popoverDidSetThresholdDB:(int)db {
+    [self applyUserThresholdDB:db];
+}
+
 - (void)popoverDidSelectPresetDB:(int)db {
-    _baseThresholdDB = qb_clamp_threshold_db(db);
-    [self savePreferences];
-    [self refreshAllUI];
+    [self applyUserThresholdDB:db];
 }
 
 - (void)popoverDidCycleAvgWindow {
@@ -823,6 +893,8 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 
 - (void)popoverDidToggleQuietHours {
     _quietHoursEnabled = !_quietHoursEnabled;
+    _nightOverrideWindowId = 0;
+    _nightOverrideThresholdDB = 0;
     [self savePreferences];
     [self scheduleNextQuietHoursBoundary];
     [self refreshAllUI];
@@ -838,6 +910,8 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
         }
     }
     _quietStartHour = next;
+    _nightOverrideWindowId = 0;
+    _nightOverrideThresholdDB = 0;
     [self savePreferences];
     [self scheduleNextQuietHoursBoundary];
     [self refreshAllUI];
@@ -853,6 +927,8 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
         }
     }
     _quietEndHour = next;
+    _nightOverrideWindowId = 0;
+    _nightOverrideThresholdDB = 0;
     [self savePreferences];
     [self scheduleNextQuietHoursBoundary];
     [self refreshAllUI];
@@ -910,7 +986,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 
 - (void)popoverDidRequestTestAlert {
     BOOL isNight = NO;
-    int limitDB = [self activeThresholdDBOutIsNight:&isNight];
+    int limitDB = [self activeThresholdDBOutIsNight:&isNight outOverridden:NULL];
     int sampleDB = _tracker.hasReading ? MAX(limitDB + 6, (int)llround(_tracker.fastDBA)) : (limitDB + 8);
     double avgDBA = kQBMinDisplayDBA;
     bool hasAvg = qb_avg_compute(&_rollingAvg, qb_monotonic_now(), _avgWindowSec, &avgDBA, NULL);
