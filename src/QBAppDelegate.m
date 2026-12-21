@@ -68,6 +68,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     // Cached IPC values (avoid querying SMAppService XPC & CoreAudio volume on every tick)
     BOOL _cachedLaunchAtLoginAvailable;
     BOOL _cachedLaunchAtLoginEnabled;
+    BOOL _cachedLaunchAtLoginRequiresApproval;
     int _cachedOutputVolumePercent;
 
     // Persisted preferences
@@ -107,7 +108,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     if ([ver isKindOfClass:[NSString class]] && ver.length > 0) {
         snprintf(_versionText, sizeof(_versionText), "v%s", ver.UTF8String);
     } else {
-        strlcpy(_versionText, "v1.0.1", sizeof(_versionText));
+        strlcpy(_versionText, "v1.0.2", sizeof(_versionText));
     }
 
     // Fixed-width status bar item (zero horizontal jitter)
@@ -351,10 +352,18 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     if (@available(macOS 13.0, *)) {
         BOOL isApp = [[[NSBundle mainBundle] bundleURL].pathExtension isEqualToString:@"app"];
         _cachedLaunchAtLoginAvailable = isApp;
-        _cachedLaunchAtLoginEnabled = (isApp && [SMAppService mainAppService].status == SMAppServiceStatusEnabled);
+        if (isApp) {
+            SMAppServiceStatus st = [SMAppService mainAppService].status;
+            _cachedLaunchAtLoginEnabled = (st == SMAppServiceStatusEnabled);
+            _cachedLaunchAtLoginRequiresApproval = (st == SMAppServiceStatusRequiresApproval);
+        } else {
+            _cachedLaunchAtLoginEnabled = NO;
+            _cachedLaunchAtLoginRequiresApproval = NO;
+        }
     } else {
         _cachedLaunchAtLoginAvailable = NO;
         _cachedLaunchAtLoginEnabled = NO;
+        _cachedLaunchAtLoginRequiresApproval = NO;
     }
 }
 
@@ -579,6 +588,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
         snap.nearFieldCompActive = _audioEngine.nearFieldCompActive ? true : false;
         snap.launchAtLoginAvailable = _cachedLaunchAtLoginAvailable ? true : false;
         snap.launchAtLoginEnabled = _cachedLaunchAtLoginEnabled ? true : false;
+        snap.launchAtLoginRequiresApproval = _cachedLaunchAtLoginRequiresApproval ? true : false;
         snap.updateState = _updateState;
         strlcpy(snap.outputDeviceName, _audioEngine.outputDeviceName.UTF8String ?: "Speakers", sizeof(snap.outputDeviceName));
         strlcpy(snap.versionText, _versionText, sizeof(snap.versionText));
@@ -666,7 +676,7 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
     if (!screen) screen = btn.window.screen ?: [NSScreen mainScreen];
 
     NSRect vf = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 875);
-    CGFloat w = 276.0, h = 278.0;
+    CGFloat w = 276.0, h = 310.0;
 
     NSRect btnRect = btn.window ? [btn.window convertRectToScreen:[btn convertRect:btn.bounds toView:nil]] : NSZeroRect;
     CGFloat x, y;
@@ -863,10 +873,16 @@ static int qb_current_local_hour_min_sec(int *outMin, int *outSec) {
 - (void)popoverDidToggleLaunchAtLogin {
     if (@available(macOS 13.0, *)) {
         SMAppService *svc = [SMAppService mainAppService];
-        if (svc.status == SMAppServiceStatusEnabled) {
+        SMAppServiceStatus st = svc.status;
+        if (st == SMAppServiceStatusEnabled) {
             [svc unregisterAndReturnError:nil];
+        } else if (st == SMAppServiceStatusRequiresApproval) {
+            [SMAppService openSystemSettingsLoginItems];
         } else {
-            [svc registerAndReturnError:nil];
+            NSError *err = nil;
+            if (![svc registerAndReturnError:&err] && svc.status == SMAppServiceStatusRequiresApproval) {
+                [SMAppService openSystemSettingsLoginItems];
+            }
         }
         [self refreshLaunchAtLoginCache];
         [self refreshAllUI];

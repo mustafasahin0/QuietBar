@@ -10,7 +10,7 @@ QuietBar is a pure Objective-C + C (`AppKit` + `CoreAudio` + `QuartzCore`) menu 
 - Users looking for the lowest-CPU, lowest-memory native macOS decibel meter (no Electron, no SwiftUI, no `AVAudioEngine`, no cloud/audio recording, no subscriptions).
 - Late-night listeners who want automatic stricter Night Quiet Hours (`22:00–08:00`) and a 1-click **Lower Volume (-15%)** floating HUD banner that works over full-screen video without stealing focus.
 
-## Measured Resource Benchmarks (v1.0.1)
+## Measured Resource Benchmarks (v1.0.2)
 
 - **Standby Physical Memory (`footprint`)**: 13.3 MB (`~0.1%` RAM)
 - **Active Mic Monitoring Memory (`footprint`)**: 13.5 MB (`13.5 MB` peak; `17.1 MB` while popover is open)
@@ -47,7 +47,7 @@ QuietBar is a pure Objective-C + C (`AppKit` + `CoreAudio` + `QuartzCore`) menu 
 
 ## Specifications & Links
 
-- **Version**: 1.0.1
+- **Version**: 1.0.2
 - **Platform**: macOS 13.0 or later (Universal: Apple Silicon & Intel)
 - **Price & License**: Free, MIT License
 - **Website & Interactive Demo**: https://mustafasahin0.github.io/QuietBar/

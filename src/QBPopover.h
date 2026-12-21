@@ -29,6 +29,7 @@ typedef struct {
     bool nearFieldCompActive;
     bool launchAtLoginEnabled;
     bool launchAtLoginAvailable;
+    bool launchAtLoginRequiresApproval;
     QBUpdateCheckState updateState;
     char outputDeviceName[48];
     char versionText[16];

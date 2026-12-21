@@ -34,35 +34,36 @@ enum {
     kQBHitUpdate       = 50
 };
 
-static const NSRect kLowerVolRect    = {{186.0, 245.0}, {24.0, 24.0}};
-static const NSRect kSnoozeBtnRect   = {{214.0, 245.0}, {24.0, 24.0}};
-static const NSRect kQuitBtnRect     = {{242.0, 245.0}, {24.0, 24.0}};
+static const NSRect kLowerVolRect    = {{186.0, 277.0}, {24.0, 24.0}};
+static const NSRect kSnoozeBtnRect   = {{214.0, 277.0}, {24.0, 24.0}};
+static const NSRect kQuitBtnRect     = {{242.0, 277.0}, {24.0, 24.0}};
 
-static const NSRect kMeterBarRect    = {{12.0,  222.0}, {252.0, 10.0}};
-static const NSRect kPermBtnRect     = {{12.0,  216.0}, {252.0, 24.0}};
+static const NSRect kMeterBarRect    = {{12.0,  254.0}, {252.0, 10.0}};
+static const NSRect kPermBtnRect     = {{12.0,  248.0}, {252.0, 24.0}};
 
-static const NSRect kAvgWindowRect   = {{12.0,  190.0}, {160.0, 24.0}};
-static const NSRect kBarSourceRect   = {{178.0, 190.0}, {86.0,  24.0}};
+static const NSRect kAvgWindowRect   = {{12.0,  222.0}, {160.0, 24.0}};
+static const NSRect kBarSourceRect   = {{178.0, 222.0}, {86.0,  24.0}};
 
-static const NSRect kSliderHitRect   = {{10.0,  156.0}, {256.0, 18.0}};
-static const NSRect kSliderTrackRect = {{12.0,  163.0}, {252.0, 4.0}};
+static const NSRect kSliderHitRect   = {{10.0,  188.0}, {256.0, 18.0}};
+static const NSRect kSliderTrackRect = {{12.0,  195.0}, {252.0, 4.0}};
 
 static const NSRect kPresetRects[3] = {
-    {{12.0,  128.0}, {80.0, 24.0}},
-    {{98.0,  128.0}, {80.0, 24.0}},
-    {{184.0, 128.0}, {80.0, 24.0}}
+    {{12.0,  160.0}, {80.0, 24.0}},
+    {{98.0,  160.0}, {80.0, 24.0}},
+    {{184.0, 160.0}, {80.0, 24.0}}
 };
 
-static const NSRect kModeAutoRect    = {{12.0,  94.0}, {126.0, 24.0}};
-static const NSRect kModeAlwaysRect  = {{138.0, 94.0}, {126.0, 24.0}};
+static const NSRect kModeAutoRect    = {{12.0,  126.0}, {126.0, 24.0}};
+static const NSRect kModeAlwaysRect  = {{138.0, 126.0}, {126.0, 24.0}};
 
-static const NSRect kQuietToggleRect = {{12.0,  62.0}, {126.0, 24.0}};
-static const NSRect kQuietRangeRect  = {{144.0, 62.0}, {120.0, 24.0}};
+static const NSRect kQuietToggleRect = {{12.0,  94.0}, {126.0, 24.0}};
+static const NSRect kQuietRangeRect  = {{144.0, 94.0}, {120.0, 24.0}};
 
-static const NSRect kCalMinusRect    = {{12.0,  30.0}, {24.0,  24.0}};
-static const NSRect kCalPlusRect     = {{112.0, 30.0}, {24.0,  24.0}};
-static const NSRect kLoginRect       = {{144.0, 30.0}, {64.0,  24.0}};
-static const NSRect kTestRect        = {{214.0, 30.0}, {50.0,  24.0}};
+static const NSRect kCalMinusRect    = {{12.0,  62.0}, {26.0,  24.0}};
+static const NSRect kCalPlusRect     = {{134.0, 62.0}, {26.0,  24.0}};
+static const NSRect kTestRect        = {{166.0, 62.0}, {98.0,  24.0}};
+
+static const NSRect kLoginRect       = {{12.0,  30.0}, {252.0, 24.0}};
 static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 
 @implementation QBPopoverView {
@@ -85,7 +86,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         _snap.menuBarShowsAvg = true;
         _snap.quietStartHour = kQBDefaultQuietStartHr;
         _snap.quietEndHour = kQBDefaultQuietEndHr;
-        strlcpy(_snap.versionText, "v1.0.1", sizeof(_snap.versionText));
+        strlcpy(_snap.versionText, "v1.0.2", sizeof(_snap.versionText));
     }
     return self;
 }
@@ -136,6 +137,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                  snap->nearFieldCompActive == _snap.nearFieldCompActive &&
                  snap->launchAtLoginEnabled == _snap.launchAtLoginEnabled &&
                  snap->launchAtLoginAvailable == _snap.launchAtLoginAvailable &&
+                 snap->launchAtLoginRequiresApproval == _snap.launchAtLoginRequiresApproval &&
                  snap->updateState == _snap.updateState &&
                  strcmp(snap->latestVersion, _snap.latestVersion) == 0 &&
                  strcmp(snap->outputDeviceName, _snap.outputDeviceName) == 0);
@@ -395,7 +397,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     else if (_snap.monitorState == QBMonitorStateElevated) dbColor = amberCG;
     else if (!_snap.hasReading) dbColor = mutedFG;
 
-    [self drawText:dbBuf atPoint:NSMakePoint(12.0, 250.0) font:ctBig color:dbColor inContext:ctx];
+    [self drawText:dbBuf atPoint:NSMakePoint(12.0, 282.0) font:ctBig color:dbColor inContext:ctx];
 
     // Status pill right next to readout
     char statusBuf[28];
@@ -435,7 +437,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 
     CGFloat stW = [self measureText:statusBuf font:ctBold] + 14.0;
     if (stW > 98.0) stW = 98.0;
-    NSRect statusRect = NSMakeRect(80.0, 247.0, stW, 19.0);
+    NSRect statusRect = NSMakeRect(80.0, 279.0, stW, 19.0);
     CGContextSaveGState(ctx);
     CGContextSetAlpha(ctx, badgeAlpha);
     CGContextSetFillColorWithColor(ctx, badgeTint);
@@ -576,7 +578,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 
     // 4. Custom Threshold Label + Slider (35 - 90 dB)
     const char *limTitle = _snap.quietHoursActiveNow ? "Night Limit Active" : "Noise Limit";
-    [self drawText:limTitle atPoint:NSMakePoint(12.0, 175.0) font:ctPill color:_snap.quietHoursActiveNow ? indigoCG : secFG inContext:ctx];
+    [self drawText:limTitle atPoint:NSMakePoint(12.0, 207.0) font:ctPill color:_snap.quietHoursActiveNow ? indigoCG : secFG inContext:ctx];
 
     char limVal[24];
     if (_snap.quietHoursActiveNow && _snap.activeThresholdDB != _snap.baseThresholdDB) {
@@ -585,7 +587,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         snprintf(limVal, sizeof(limVal), "%d dB", _snap.baseThresholdDB);
     }
     CGFloat lvW = [self measureText:limVal font:ctBold];
-    [self drawText:limVal atPoint:NSMakePoint(264.0 - lvW, 175.0) font:ctBold color:fg inContext:ctx];
+    [self drawText:limVal atPoint:NSMakePoint(264.0 - lvW, 207.0) font:ctBold color:fg inContext:ctx];
 
     // Slider track & fill
     CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.16 : 0.12);
@@ -642,7 +644,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     }
 
     // 6. Monitor Mode Segmented Pill (Auto vs Always On)
-    NSRect segBg = NSMakeRect(12.0, 94.0, 252.0, 24.0);
+    NSRect segBg = NSMakeRect(12.0, 126.0, 252.0, 24.0);
     CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.07 : 0.05);
     [self fillRoundedRect:segBg radius:7.0 inContext:ctx];
 
@@ -693,10 +695,10 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                      inContext:ctx];
     }
 
-    // 8. Utility Row: Calibration Trim (- / +), Launch at Login, Test Alert
+    // 8. Utility Row: Calibration Trim (- / +) + Test Banner
     {
         // Calibration pill container
-        NSRect calOuter = NSMakeRect(12.0, 30.0, 124.0, 24.0);
+        NSRect calOuter = NSMakeRect(12.0, 62.0, 148.0, 24.0);
         CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.07 : 0.05);
         [self fillRoundedRect:calOuter radius:6.5 inContext:ctx];
 
@@ -710,31 +712,63 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         [self drawCenteredText:"\xE2\x88\x92" inRect:kCalMinusRect font:ctBold color:(_hoveredHit == kQBHitCalMinus ? fg : secFG) inContext:ctx];
         [self drawCenteredText:"+" inRect:kCalPlusRect font:ctBold color:(_hoveredHit == kQBHitCalPlus ? fg : secFG) inContext:ctx];
 
-        char calBuf[20];
-        if (_snap.calibrationTrimDB > 0) snprintf(calBuf, sizeof(calBuf), "Cal +%d", _snap.calibrationTrimDB);
-        else snprintf(calBuf, sizeof(calBuf), "Cal %d", _snap.calibrationTrimDB);
-        [self drawCenteredText:calBuf inRect:NSMakeRect(36.0, 30.0, 76.0, 24.0) font:ctPill color:secFG inContext:ctx];
-
-        // Launch at Login pill
-        BOOL loginOn = _snap.launchAtLoginEnabled && _snap.launchAtLoginAvailable;
-        BOOL loginHov = (_hoveredHit == kQBHitLogin && _snap.launchAtLoginAvailable);
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 loginHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-        [self fillRoundedRect:kLoginRect radius:6.5 inContext:ctx];
-        CGContextSetFillColorWithColor(ctx, loginOn ? greenCG : mutedFG);
-        CGContextAddArc(ctx, kLoginRect.origin.x + 11.0, NSMidY(kLoginRect), 3.0, 0, 2.0 * M_PI, 0);
-        CGContextFillPath(ctx);
-        [self drawText:"Login" atPoint:NSMakePoint(kLoginRect.origin.x + 19.0, kLoginRect.origin.y + 8.0)
-                  font:ctPill
-                 color:(_snap.launchAtLoginAvailable ? (loginOn ? fg : secFG) : mutedFG)
-             inContext:ctx];
+        char calBuf[24];
+        if (_snap.calibrationTrimDB > 0) snprintf(calBuf, sizeof(calBuf), "Cal +%d dB", _snap.calibrationTrimDB);
+        else snprintf(calBuf, sizeof(calBuf), "Cal %d dB", _snap.calibrationTrimDB);
+        [self drawCenteredText:calBuf inRect:NSMakeRect(38.0, 62.0, 96.0, 24.0) font:ctPill color:secFG inContext:ctx];
 
         // Test Banner pill
         BOOL testHov = (_hoveredHit == kQBHitTestAlert);
         CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
                                  testHov ? (isDark ? 0.14 : 0.09) : (isDark ? 0.07 : 0.05));
         [self fillRoundedRect:kTestRect radius:6.5 inContext:ctx];
-        [self drawCenteredText:"Test" inRect:kTestRect font:ctPill color:(testHov ? fg : secFG) inContext:ctx];
+        [self drawCenteredText:"Test Banner" inRect:kTestRect font:ctPill color:(testHov ? fg : secFG) inContext:ctx];
+    }
+
+    // 8b. Dedicated Launch at Login Toggle Row
+    {
+        BOOL loginOn = _snap.launchAtLoginEnabled && _snap.launchAtLoginAvailable;
+        BOOL needsApprove = _snap.launchAtLoginRequiresApproval && _snap.launchAtLoginAvailable;
+        BOOL loginHov = (_hoveredHit == kQBHitLogin && _snap.launchAtLoginAvailable);
+        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
+                                 loginHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
+        [self fillRoundedRect:kLoginRect radius:6.5 inContext:ctx];
+
+        CGFloat capH = CTFontGetCapHeight(ctPill);
+        CGFloat textY = kLoginRect.origin.y + floor((kLoginRect.size.height - capH) * 0.5) + 0.5;
+        [self drawText:"Launch at Login"
+               atPoint:NSMakePoint(kLoginRect.origin.x + 10.0, textY)
+                  font:(loginOn ? ctBold : ctPill)
+                 color:(_snap.launchAtLoginAvailable ? ((loginOn || loginHov) ? fg : secFG) : mutedFG)
+             inContext:ctx];
+
+        if (needsApprove) {
+            const char *appLbl = "Approve \xE2\x86\x97";
+            CGFloat aw = [self measureText:appLbl font:ctBold];
+            [self drawText:appLbl atPoint:NSMakePoint(NSMaxX(kLoginRect) - 10.0 - aw, textY)
+                      font:ctBold color:amberCG inContext:ctx];
+        } else {
+            // Native-style pill toggle switch
+            CGFloat swW = 26.0, swH = 14.0;
+            NSRect swRect = NSMakeRect(NSMaxX(kLoginRect) - 10.0 - swW,
+                                       kLoginRect.origin.y + (kLoginRect.size.height - swH) * 0.5,
+                                       swW, swH);
+            if (loginOn) {
+                CGContextSetFillColorWithColor(ctx, greenCG);
+            } else {
+                CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
+                                         _snap.launchAtLoginAvailable ? (isDark ? 0.22 : 0.18) : (isDark ? 0.10 : 0.08));
+            }
+            [self fillRoundedRect:swRect radius:7.0 inContext:ctx];
+
+            CGFloat knobCX = loginOn ? (NSMaxX(swRect) - 7.0) : (NSMinX(swRect) + 7.0);
+            CGContextSaveGState(ctx);
+            CGContextSetAlpha(ctx, _snap.launchAtLoginAvailable ? 0.96 : 0.45);
+            CGContextSetFillColorWithColor(ctx, whiteCG);
+            CGContextAddArc(ctx, knobCX, NSMidY(swRect), 5.0, 0, 2.0 * M_PI, 0);
+            CGContextFillPath(ctx);
+            CGContextRestoreGState(ctx);
+        }
     }
 
     // 9. Footer contextual hint + version
@@ -764,7 +798,11 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     } else if (_hoveredHit == kQBHitCalMinus || _hoveredHit == kQBHitCalPlus) {
         strlcpy(hintBuf, "Trim room dBA offset (-25..+15 dB)", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitLogin) {
-        strlcpy(hintBuf, "Start QuietBar at macOS login", sizeof(hintBuf));
+        if (_snap.launchAtLoginRequiresApproval) {
+            strlcpy(hintBuf, "Approve in System Settings \xE2\x86\x92 Login Items", sizeof(hintBuf));
+        } else {
+            strlcpy(hintBuf, _snap.launchAtLoginEnabled ? "QuietBar starts at macOS login" : "Start QuietBar automatically at login", sizeof(hintBuf));
+        }
     } else if (_hoveredHit == kQBHitTestAlert) {
         strlcpy(hintBuf, "Preview floating warning banner", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitUpdate) {
@@ -1011,6 +1049,10 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     }
     if ([chars isEqualToString:@"m"]) {
         [self.delegate popoverDidToggleMenuBarShowsAvg];
+        return;
+    }
+    if ([chars isEqualToString:@"l"]) {
+        if (_snap.launchAtLoginAvailable) [self.delegate popoverDidToggleLaunchAtLogin];
         return;
     }
     if ([chars isEqualToString:@"1"]) {

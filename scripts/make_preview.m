@@ -135,7 +135,7 @@ static void draw_menubar(CGContextRef ctx, CGRect card, const char *dbText, BOOL
 static void draw_popover(CGContextRef ctx, CGFloat ox, CGFloat oy) {
     CGContextSaveGState(ctx);
     CGContextTranslateCTM(ctx, ox, oy);
-    CGRect bounds = CGRectMake(0, 0, 276.0, 278.0);
+    CGRect bounds = CGRectMake(0, 0, 276.0, 310.0);
 
     // Shadow + dark glass card
     CGContextSaveGState(ctx);
@@ -165,8 +165,8 @@ static void draw_popover(CGContextRef ctx, CGFloat ox, CGFloat oy) {
     CTFontRef smallF = (__bridge CTFontRef)[NSFont monospacedDigitSystemFontOfSize:10.0 weight:NSFontWeightRegular];
 
     // Header
-    draw_str(ctx, "54 dB", 12.0, 250.0, bigF, fg);
-    CGRect stR = CGRectMake(80.0, 247.0, 68.0, 19.0);
+    draw_str(ctx, "54 dB", 12.0, 282.0, bigF, fg);
+    CGRect stR = CGRectMake(80.0, 279.0, 68.0, 19.0);
     CGContextSetRGBFillColor(ctx, 0.19, 0.82, 0.35, 0.18);
     fill_rrect(ctx, stR, 9.5);
     draw_centered(ctx, "Listening", stR, boldF, green);
@@ -177,42 +177,42 @@ static void draw_popover(CGContextRef ctx, CGFloat ox, CGFloat oy) {
     CGContextSetLineWidth(ctx, 1.35);
     CGContextSetLineCap(ctx, kCGLineCapRound);
     // Speaker-
-    CGPoint sc1 = CGPointMake(198.0, 257.0);
+    CGPoint sc1 = CGPointMake(198.0, 289.0);
     CGContextMoveToPoint(ctx, sc1.x-5.5, sc1.y-2.0); CGContextAddLineToPoint(ctx, sc1.x-3.0, sc1.y-2.0);
     CGContextAddLineToPoint(ctx, sc1.x+0.2, sc1.y-4.6); CGContextAddLineToPoint(ctx, sc1.x+0.2, sc1.y+4.6);
     CGContextAddLineToPoint(ctx, sc1.x-3.0, sc1.y+2.0); CGContextAddLineToPoint(ctx, sc1.x-5.5, sc1.y+2.0);
     CGContextClosePath(ctx); CGContextFillPath(ctx);
     CGContextMoveToPoint(ctx, sc1.x+2.5, sc1.y); CGContextAddLineToPoint(ctx, sc1.x+6.0, sc1.y); CGContextStrokePath(ctx);
     // Bell
-    CGPoint bc = CGPointMake(226.0, 257.0);
+    CGPoint bc = CGPointMake(226.0, 289.0);
     CGContextMoveToPoint(ctx, bc.x-4.2, bc.y-2.6); CGContextAddLineToPoint(ctx, bc.x+4.2, bc.y-2.6); CGContextStrokePath(ctx);
     CGContextAddArc(ctx, bc.x, bc.y+0.8, 3.2, 0, M_PI, 0);
     CGContextMoveToPoint(ctx, bc.x-3.2, bc.y+0.8); CGContextAddLineToPoint(ctx, bc.x-3.8, bc.y-2.6);
     CGContextMoveToPoint(ctx, bc.x+3.2, bc.y+0.8); CGContextAddLineToPoint(ctx, bc.x+3.8, bc.y-2.6); CGContextStrokePath(ctx);
     CGContextAddArc(ctx, bc.x, bc.y-4.3, 1.1, 0, 2.0*M_PI, 0); CGContextFillPath(ctx);
     // Quit x
-    CGPoint qc = CGPointMake(254.0, 257.0);
+    CGPoint qc = CGPointMake(254.0, 289.0);
     CGContextMoveToPoint(ctx, qc.x-3.8, qc.y-3.8); CGContextAddLineToPoint(ctx, qc.x+3.8, qc.y+3.8);
     CGContextMoveToPoint(ctx, qc.x-3.8, qc.y+3.8); CGContextAddLineToPoint(ctx, qc.x+3.8, qc.y-3.8); CGContextStrokePath(ctx);
 
     // Live meter bar (54 dB on 30..90 scale = 0.40; Avg 51 = 0.35; Limit 65 = 0.583)
-    CGRect mR = CGRectMake(12.0, 222.0, 252.0, 10.0);
+    CGRect mR = CGRectMake(12.0, 254.0, 252.0, 10.0);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.12);
     fill_rrect(ctx, mR, 5.0);
     CGContextSetRGBFillColor(ctx, 0.19, 0.82, 0.35, 1.0);
-    fill_rrect(ctx, CGRectMake(12.0, 222.0, 252.0 * 0.40, 10.0), 5.0);
+    fill_rrect(ctx, CGRectMake(12.0, 254.0, 252.0 * 0.40, 10.0), 5.0);
     CGContextSetRGBFillColor(ctx, 0.04, 0.52, 1.0, 1.0);
-    fill_rrect(ctx, CGRectMake(12.0 + 252.0 * 0.35 - 1.5, 223.0, 3.0, 8.0), 1.5);
+    fill_rrect(ctx, CGRectMake(12.0 + 252.0 * 0.35 - 1.5, 255.0, 3.0, 8.0), 1.5);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.96);
-    fill_rrect(ctx, CGRectMake(12.0 + 252.0 * 0.583 - 1.0, 220.0, 2.0, 14.0), 1.0);
+    fill_rrect(ctx, CGRectMake(12.0 + 252.0 * 0.583 - 1.0, 252.0, 2.0, 14.0), 1.0);
 
     // Rolling Avg row
-    CGRect avgR = CGRectMake(12.0, 190.0, 160.0, 24.0);
+    CGRect avgR = CGRectMake(12.0, 222.0, 160.0, 24.0);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
     fill_rrect(ctx, avgR, 6.5);
     draw_centered(ctx, "Avg 1m \xC2\xB7 51 dB", avgR, boldF, fg);
 
-    CGRect barR = CGRectMake(178.0, 190.0, 86.0, 24.0);
+    CGRect barR = CGRectMake(178.0, 222.0, 86.0, 24.0);
     CGContextSetRGBFillColor(ctx, 0.04, 0.52, 1.0, 0.22);
     fill_rrect(ctx, barR, 6.5);
     CGContextSetRGBStrokeColor(ctx, 0.04, 0.52, 1.0, 0.55);
@@ -220,24 +220,24 @@ static void draw_popover(CGContextRef ctx, CGFloat ox, CGFloat oy) {
     draw_centered(ctx, "Bar: Avg", barR, boldF, blue);
 
     // Slider row
-    draw_str(ctx, "Noise Limit", 12.0, 175.0, pillF, secFG);
+    draw_str(ctx, "Noise Limit", 12.0, 207.0, pillF, secFG);
     CGFloat lw = measure_str("65 dB", boldF);
-    draw_str(ctx, "65 dB", 264.0 - lw, 175.0, boldF, fg);
+    draw_str(ctx, "65 dB", 264.0 - lw, 207.0, boldF, fg);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.16);
-    fill_rrect(ctx, CGRectMake(12.0, 163.0, 252.0, 4.0), 2.0);
+    fill_rrect(ctx, CGRectMake(12.0, 195.0, 252.0, 4.0), 2.0);
     CGFloat kx = 12.0 + 252.0 * ((65.0 - 35.0) / 55.0);
     CGContextSetRGBFillColor(ctx, 0.04, 0.52, 1.0, 1.0);
-    fill_rrect(ctx, CGRectMake(12.0, 163.0, kx - 12.0, 4.0), 2.0);
+    fill_rrect(ctx, CGRectMake(12.0, 195.0, kx - 12.0, 4.0), 2.0);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 1.0);
-    CGContextAddArc(ctx, kx, 165.0, 5.5, 0, 2.0 * M_PI, 0); CGContextFillPath(ctx);
+    CGContextAddArc(ctx, kx, 197.0, 5.5, 0, 2.0 * M_PI, 0); CGContextFillPath(ctx);
     CGContextSetRGBStrokeColor(ctx, 0.04, 0.52, 1.0, 1.0);
     CGContextSetLineWidth(ctx, 1.5);
-    CGContextAddArc(ctx, kx, 165.0, 5.5, 0, 2.0 * M_PI, 0); CGContextStrokePath(ctx);
+    CGContextAddArc(ctx, kx, 197.0, 5.5, 0, 2.0 * M_PI, 0); CGContextStrokePath(ctx);
 
     // Presets
     const char *pLbl[3] = { "Night \xC2\xB7 55", "Apt \xC2\xB7 65", "Day \xC2\xB7 75" };
     for (int i = 0; i < 3; i++) {
-        CGRect pr = CGRectMake(12.0 + i * 86.0, 128.0, 80.0, 24.0);
+        CGRect pr = CGRectMake(12.0 + i * 86.0, 160.0, 80.0, 24.0);
         BOOL sel = (i == 1);
         if (sel) {
             CGContextSetRGBFillColor(ctx, 0.04, 0.52, 1.0, 0.24);
@@ -253,40 +253,45 @@ static void draw_popover(CGContextRef ctx, CGFloat ox, CGFloat oy) {
 
     // Monitor mode segmented pill
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
-    fill_rrect(ctx, CGRectMake(12.0, 94.0, 252.0, 24.0), 7.0);
+    fill_rrect(ctx, CGRectMake(12.0, 126.0, 252.0, 24.0), 7.0);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.16);
-    fill_rrect(ctx, CGRectMake(13.5, 95.5, 123.0, 21.0), 5.5);
-    draw_centered(ctx, "Auto (Playing)", CGRectMake(12.0, 94.0, 126.0, 24.0), boldF, fg);
-    draw_centered(ctx, "Always On", CGRectMake(138.0, 94.0, 126.0, 24.0), pillF, secFG);
+    fill_rrect(ctx, CGRectMake(13.5, 127.5, 123.0, 21.0), 5.5);
+    draw_centered(ctx, "Auto (Playing)", CGRectMake(12.0, 126.0, 126.0, 24.0), boldF, fg);
+    draw_centered(ctx, "Always On", CGRectMake(138.0, 126.0, 126.0, 24.0), pillF, secFG);
 
     // Night Quiet Hours row
-    CGRect qtR = CGRectMake(12.0, 62.0, 126.0, 24.0);
+    CGRect qtR = CGRectMake(12.0, 94.0, 126.0, 24.0);
     CGContextSetRGBFillColor(ctx, 0.46, 0.45, 0.96, 0.24);
     fill_rrect(ctx, qtR, 6.5);
     draw_centered(ctx, "\xE2\x98\xBE Night Hours: On", qtR, boldF, indigo);
-    CGRect qrR = CGRectMake(144.0, 62.0, 120.0, 24.0);
+    CGRect qrR = CGRectMake(144.0, 94.0, 120.0, 24.0);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
     fill_rrect(ctx, qrR, 6.5);
     draw_centered(ctx, "22:00 \xE2\x80\x93 08:00", qrR, pillF, secFG);
 
-    // Utility row
+    // Utility row: Calibration + Test Banner
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
-    fill_rrect(ctx, CGRectMake(12.0, 30.0, 124.0, 24.0), 6.5);
-    draw_centered(ctx, "\xE2\x88\x92", CGRectMake(12.0, 30.0, 24.0, 24.0), boldF, secFG);
-    draw_centered(ctx, "Cal 0", CGRectMake(36.0, 30.0, 76.0, 24.0), pillF, secFG);
-    draw_centered(ctx, "+", CGRectMake(112.0, 30.0, 24.0, 24.0), boldF, secFG);
+    fill_rrect(ctx, CGRectMake(12.0, 62.0, 148.0, 24.0), 6.5);
+    draw_centered(ctx, "\xE2\x88\x92", CGRectMake(12.0, 62.0, 26.0, 24.0), boldF, secFG);
+    draw_centered(ctx, "Cal 0 dB", CGRectMake(38.0, 62.0, 96.0, 24.0), pillF, secFG);
+    draw_centered(ctx, "+", CGRectMake(134.0, 62.0, 26.0, 24.0), boldF, secFG);
 
-    CGRect lgR = CGRectMake(144.0, 30.0, 64.0, 24.0);
-    CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
-    fill_rrect(ctx, lgR, 6.5);
-    CGContextSetRGBFillColor(ctx, 0.19, 0.82, 0.35, 1.0);
-    CGContextAddArc(ctx, lgR.origin.x + 11.0, CGRectGetMidY(lgR), 3.0, 0, 2.0 * M_PI, 0); CGContextFillPath(ctx);
-    draw_str(ctx, "Login", lgR.origin.x + 19.0, lgR.origin.y + 8.0, pillF, fg);
-
-    CGRect tsR = CGRectMake(214.0, 30.0, 50.0, 24.0);
+    CGRect tsR = CGRectMake(166.0, 62.0, 98.0, 24.0);
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
     fill_rrect(ctx, tsR, 6.5);
-    draw_centered(ctx, "Test", tsR, pillF, secFG);
+    draw_centered(ctx, "Test Banner", tsR, pillF, secFG);
+
+    // Dedicated Launch at Login toggle row
+    CGRect lgR = CGRectMake(12.0, 30.0, 252.0, 24.0);
+    CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.07);
+    fill_rrect(ctx, lgR, 6.5);
+    draw_str(ctx, "Launch at Login", lgR.origin.x + 10.0, lgR.origin.y + 8.0, boldF, fg);
+    CGRect swR = CGRectMake(CGRectGetMaxX(lgR) - 36.0, lgR.origin.y + 5.0, 26.0, 14.0);
+    CGContextSetRGBFillColor(ctx, 0.19, 0.82, 0.35, 1.0);
+    fill_rrect(ctx, swR, 7.0);
+    CGContextSetRGBFillColor(ctx, 1, 1, 1, 0.96);
+    CGContextAddArc(ctx, CGRectGetMaxX(swR) - 7.0, CGRectGetMidY(swR), 5.0, 0, 2.0 * M_PI, 0);
+    CGContextFillPath(ctx);
 
     // Footer
     draw_str(ctx, "1m Room Est \xC2\xB7 Vol 45%", 12.0, 9.5, smallF, muted);
@@ -363,7 +368,7 @@ static void draw_hud_banner(CGContextRef ctx, CGFloat ox, CGFloat oy, CGFloat sc
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         const char *outPath = (argc > 1) ? argv[1] : "docs/preview.png";
-        CGFloat W = 780.0, H = 412.0, scale = 2.0;
+        CGFloat W = 780.0, H = 444.0, scale = 2.0;
 
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
             initWithBitmapDataPlanes:NULL
@@ -396,30 +401,30 @@ int main(int argc, const char *argv[]) {
         CGColorRef fgMute = CGColorCreateSRGB(0.60, 0.63, 0.69, 0.95);
 
         // Left tall card: Menubar + Live Popover
-        CGRect leftCard = CGRectMake(20.0, 20.0, 354.0, 372.0);
+        CGRect leftCard = CGRectMake(20.0, 20.0, 354.0, 404.0);
         draw_card(ctx, leftCard);
         CGFloat tcx = 0;
         draw_menubar(ctx, leftCard, "51 dB", NO, NO, 0.60, &tcx);
         draw_popover(ctx, floor(leftCard.origin.x + (leftCard.size.width - 276.0) * 0.5),
-                     CGRectGetMaxY(leftCard) - 28.0 - 278.0 - 10.0);
+                     CGRectGetMaxY(leftCard) - 28.0 - 310.0 - 10.0);
         draw_str(ctx, "Live Room dBA + Rolling LAeq Popover", leftCard.origin.x + 20.0, leftCard.origin.y + 34.0, capBold, fgMain);
-        draw_str(ctx, "Zero-Metal CPU bitmap UI · Presets · Night Quiet Hours", leftCard.origin.x + 20.0, leftCard.origin.y + 15.0, capSub, fgMute);
+        draw_str(ctx, "Zero-Metal CPU bitmap UI · Night Hours · Launch at Login", leftCard.origin.x + 20.0, leftCard.origin.y + 15.0, capSub, fgMute);
 
         // Top-right card: Standby 0.0% CPU
-        CGRect trCard = CGRectMake(392.0, 246.0, 368.0, 146.0);
+        CGRect trCard = CGRectMake(392.0, 270.0, 368.0, 154.0);
         draw_card(ctx, trCard);
         draw_menubar(ctx, trCard, "-- dB", NO, YES, -1.0, NULL);
-        draw_str(ctx, "Auto Standby \xC2\xB7 0.0% Idle CPU", trCard.origin.x + 20.0, trCard.origin.y + 68.0, capBold, fgMain);
-        draw_str(ctx, "Tears down built-in mic when silent or on headphones", trCard.origin.x + 20.0, trCard.origin.y + 46.0, capSub, fgMute);
-        draw_str(ctx, "13.3 MB RAM · Orange mic dot off · Bluetooth-safe", trCard.origin.x + 20.0, trCard.origin.y + 26.0, capSub, fgMute);
+        draw_str(ctx, "Auto Standby \xC2\xB7 0.0% Idle CPU", trCard.origin.x + 20.0, trCard.origin.y + 72.0, capBold, fgMain);
+        draw_str(ctx, "Tears down built-in mic when silent or on headphones", trCard.origin.x + 20.0, trCard.origin.y + 50.0, capSub, fgMute);
+        draw_str(ctx, "13.3 MB RAM · Orange mic dot off · Bluetooth-safe", trCard.origin.x + 20.0, trCard.origin.y + 30.0, capSub, fgMute);
 
         // Bottom-right card: Red Alert Pill + Floating HUD Banner
-        CGRect brCard = CGRectMake(392.0, 20.0, 368.0, 208.0);
+        CGRect brCard = CGRectMake(392.0, 20.0, 368.0, 232.0);
         draw_card(ctx, brCard);
         draw_menubar(ctx, brCard, "68 dB", YES, NO, -1.0, NULL);
-        draw_hud_banner(ctx, brCard.origin.x + 20.0, brCard.origin.y + 66.0, 0.84);
-        draw_str(ctx, "Pulsing Red Alert + Floating HUD Banner", brCard.origin.x + 20.0, brCard.origin.y + 34.0, capBold, fgMain);
-        draw_str(ctx, "1-click Lower Volume (-15%), Snooze 15m & auto-dismiss", brCard.origin.x + 20.0, brCard.origin.y + 15.0, capSub, fgMute);
+        draw_hud_banner(ctx, brCard.origin.x + 20.0, brCard.origin.y + 78.0, 0.84);
+        draw_str(ctx, "Pulsing Red Alert + Floating HUD Banner", brCard.origin.x + 20.0, brCard.origin.y + 38.0, capBold, fgMain);
+        draw_str(ctx, "1-click Lower Volume (-15%), Snooze 15m & auto-dismiss", brCard.origin.x + 20.0, brCard.origin.y + 18.0, capSub, fgMute);
 
         CGColorRelease(fgMain); CGColorRelease(fgMute);
         [NSGraphicsContext restoreGraphicsState];

@@ -15,7 +15,7 @@
   <meta property="og:description" content="Free, open-source native macOS menu bar dBA loudness guard · 13.5 MB RAM · 0.0% standby / 0.1% active CPU · Zero dependencies · 100% local &amp; private." />
   <meta property="og:image" content="https://mustafasahin0.github.io/QuietBar/preview.png" />
   <meta property="og:image:width" content="1560" />
-  <meta property="og:image:height" content="824" />
+  <meta property="og:image:height" content="888" />
   <meta property="og:image:alt" content="QuietBar macOS menu bar room dBA meter, rolling LAeq popover, and floating Too Loud HUD warning banner" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="QuietBar — macOS Menu Bar Room Noise Guard (dBA)" />
@@ -31,9 +31,9 @@
     "alternateName": "QuietBar for macOS Menu Bar",
     "description": "Free, MIT open-source native macOS menu bar room noise and loudness guard (dBA) engineered in pure Objective-C + C with direct CoreAudio HAL capture, 13.5 MB physical footprint, 0.0% standby / 0.1% active CPU, IEC 61672-1 A-weighting, and rolling LAeq averaging.",
     "url": "https://mustafasahin0.github.io/QuietBar/",
-    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.1-universal.dmg",
+    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.2-universal.dmg",
     "codeRepository": "https://github.com/mustafasahin0/QuietBar",
-    "softwareVersion": "1.0.1",
+    "softwareVersion": "1.0.2",
     "operatingSystem": "macOS 13.0 or later (Apple Silicon & Intel)",
     "applicationCategory": "UtilitiesApplication",
     "applicationSubCategory": "Sound Level Meter & Loudness Guard",
@@ -474,6 +474,27 @@
       color: var(--muted);
     }
     .qb-slider-hdr strong { color: var(--text); }
+    .qb-switch {
+      width: 26px;
+      height: 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      position: relative;
+      transition: background 0.15s ease;
+    }
+    .qb-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.15s ease;
+    }
+    .qb-switch.on { background: var(--green); }
+    .qb-switch.on::after { transform: translateX(12px); }
     .qb-foot {
       display: flex;
       justify-content: space-between;
@@ -593,21 +614,21 @@
       <header class="hero">
         <img class="hero-icon" src="icon.png" alt="QuietBar macOS Icon" width="96" height="96" />
         <div>
-          <span class="pill-tag"><span class="dot"></span> v1.0.1 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
+          <span class="pill-tag"><span class="dot"></span> v1.0.2 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
         </div>
         <h1>Know when your Mac gets<br/>too loud for neighbors.</h1>
         <p class="subtitle">
           Measures real IEC 61672-1 A-weighted room loudness (dBA) and rolling <code>LAeq</code> average in your macOS menu bar — then warns you with a 1-click <strong>Lower Volume</strong> HUD before a noise complaint happens.
         </p>
         <div class="cta-row">
-          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.1-universal.dmg">
+          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.0.2-universal.dmg">
             ↓ Download QuietBar.dmg
           </a>
           <a id="source-btn" class="btn btn-secondary" href="https://github.com/mustafasahin0/QuietBar" target="_blank" rel="noopener">
             View Source
           </a>
         </div>
-        <p class="meta-note">v1.0.1 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
+        <p class="meta-note">v1.0.2 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
       </header>
 
       <!-- Live Interactive Simulator -->
@@ -695,7 +716,14 @@
 
             <div class="qb-row">
               <button id="pop-night" class="qb-pill night">☾ Night Hours: On</button>
-              <button id="pop-test" class="qb-pill" style="flex:0.55;">Test</button>
+              <button id="pop-test" class="qb-pill" style="flex:0.65;">Test Banner</button>
+            </div>
+
+            <div class="qb-row">
+              <button id="pop-login" class="qb-pill" style="justify-content:space-between;padding:0 10px;">
+                <span>Launch at Login</span>
+                <span id="pop-login-sw" class="qb-switch on"></span>
+              </button>
             </div>
 
             <div class="qb-foot">
@@ -728,7 +756,7 @@
 
       <h2 id="features" class="section-title">Screenshots &amp; Design</h2>
       <section style="margin-bottom: 48px;">
-        <img src="preview.png" width="1560" height="824" alt="QuietBar macOS menu bar popover, standby mode, and floating Too Loud HUD warning banner" style="width:100%;height:auto;border-radius:14px;border:1px solid var(--border-strong);display:block;box-shadow:0 20px 50px rgba(0,0,0,0.45);" />
+        <img src="preview.png" width="1560" height="888" alt="QuietBar macOS menu bar popover, standby mode, and floating Too Loud HUD warning banner" style="width:100%;height:auto;border-radius:14px;border:1px solid var(--border-strong);display:block;box-shadow:0 20px 50px rgba(0,0,0,0.45);" />
       </section>
 
       <h2 class="section-title">Engineered for Zero Bloat &amp; Real Acoustics</h2>
@@ -801,6 +829,8 @@ cd QuietBar && make install</pre>
       const popLimSlider = document.getElementById('pop-lim-slider');
       const popNight = document.getElementById('pop-night');
       const popTest = document.getElementById('pop-test');
+      const popLogin = document.getElementById('pop-login');
+      const popLoginSw = document.getElementById('pop-login-sw');
       const simSlider = document.getElementById('sim-slider');
       const simVal = document.getElementById('sim-val');
       const simChips = Array.from(document.querySelectorAll('.sim-chip'));
@@ -818,6 +848,7 @@ cd QuietBar && make install</pre>
       let avgDB = 52;
       let limitDB = 65;
       let nightOn = true;
+      let loginOn = true;
       let winIdx = 1; // 0: 30s, 1: 1m, 2: 5m
       const wins = ['30s', '1m', '5m'];
       let barShowsAvg = true;
@@ -960,6 +991,11 @@ cd QuietBar && make install</pre>
         nightOn = !nightOn;
         popNight.textContent = nightOn ? '☾ Night Hours: On' : '☾ Night Hours: Off';
         popNight.classList.toggle('night', nightOn);
+      });
+
+      popLogin.addEventListener('click', () => {
+        loginOn = !loginOn;
+        popLoginSw.classList.toggle('on', loginOn);
       });
 
       popTest.addEventListener('click', () => {

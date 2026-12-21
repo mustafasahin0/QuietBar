@@ -2,6 +2,14 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.0.2] - 2026-12-20
+
+### Changed
+- **Dedicated `Launch at Login` toggle row**: Replaced the compact `Login` button with a full-width **`Launch at Login`** row featuring a native-style pill switch (and `L` keyboard shortcut), plus explicit `SMAppServiceStatusRequiresApproval` handling (`Approve ↗` opens **System Settings → Login Items**).
+- Improved utility row legibility with full **`Cal 0 dB`** and **`Test Banner`** labels, and updated the preview screenshot and interactive website demo.
+
+**Assets**: `QuietBar-1.0.2-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.0.1] - 2026-12-20
 
 ### Changed
