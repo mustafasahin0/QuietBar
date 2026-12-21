@@ -1,0 +1,22 @@
+name: Feature Request
+description: Suggest an improvement that fits QuietBar's ultra-minimal design
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep in mind QuietBar's core philosophy: a Pure Objective-C + C macOS menu bar room noise guard with zero third-party dependencies, `≤ 350 KB` universal binary, `~13.5 MB` RAM, and `0.0%` standby / `0.1%` active CPU.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow or pain point would this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior you have in mind.
+    validations:
+      required: true

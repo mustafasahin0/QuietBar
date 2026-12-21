@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build Universal Binary (strict -Werror + LTO)
+        run: |
+          make universal
+          file QuietBar.app/Contents/MacOS/QuietBar
+          ls -lh QuietBar.app/Contents/MacOS/QuietBar
+
+      - name: Verify Code Signature & Binary Size Guardrail (<= 350 KB)
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict QuietBar.app
+          SIZE=$(stat -f%z QuietBar.app/Contents/MacOS/QuietBar)
+          echo "Universal binary size: ${SIZE} bytes"
+          if [ "$SIZE" -gt 358400 ]; then
+            echo "ERROR: Universal binary exceeded 350 KB guardrail (${SIZE} bytes)"
+            exit 1
+          fi
+          echo "OK: Binary size within 350 KB guardrail."
+
+      - name: Run Unit Tests
+        run: make test
+
+      - name: Verify Zero Framework Bloat (otool -L guardrail)
+        run: |
+          set -euo pipefail
+          LIBS=$(otool -L QuietBar.app/Contents/MacOS/QuietBar | grep -E '^\t' | awk '{print $1}' | sort -u)
+          echo "$LIBS"
+          ALLOWED='^(/System/Library/Frameworks/(AppKit|AVFoundation|CoreAudio|CoreText|QuartzCore|ServiceManagement|Foundation|CoreFoundation|CoreGraphics)\.framework/|/usr/lib/(libobjc\.A|libSystem\.B)\.dylib)'
+          UNEXPECTED=$(echo "$LIBS" | grep -vE "$ALLOWED" || true)
+          if [ -n "$UNEXPECTED" ]; then
+            echo "ERROR: Unexpected linked library detected (memory bloat guardrail):"
+            echo "$UNEXPECTED"
+            exit 1
+          fi
+          echo "OK: Only the 11 allowed core macOS libraries are linked."

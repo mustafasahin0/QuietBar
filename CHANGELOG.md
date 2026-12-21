@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to **QuietBar** are documented in this file.
+
+## [1.0.0] - 2026-12-20
+
+### Initial Release
+- **Pure Objective-C + C macOS menu bar room noise & loudness guard (`LSUIElement`)**: Direct CoreAudio HAL microphone capture (`AudioDeviceCreateIOProcID`) with zero `AVAudioEngine`, zero `AudioToolbox`, zero `NSSound`, zero `CFNetwork`, and zero third-party dependencies.
+- **IEC 61672-1 A-weighted room dBA**: 3-section bilinear pre-warped biquad filter tuned dynamically to hardware sample rate, automatic **-12 dB built-in speaker near-field → ~1m room compensation**, automatic macOS mic input-gain compensation, and `-25..+15 dB` manual calibration trim.
+- **Zero-overhead rolling acoustic average (`LAeq`)**: Static `2.4 KB` timestamped 1-second ring buffer across selectable **`30s` / `1m` / `5m`** windows with a 1-click **`Bar: Live` / `Bar: Avg`** menu bar toggle and subtle meter marker tick.
+- **Event-driven `0.0%` standby CPU & Bluetooth-safe**: Explicitly targets the built-in MacBook mic (never hijacking AirPods/Bluetooth headsets into HFP call mode) and tears down capture automatically in **Auto (Playing)** mode when silent or when headphones connect, plus an **Always On** toggle.
+- **Menu bar alert + floating HUD warning banner**: Direct `CALayer` glyph-atlas menu bar readout (`13.5 MB` active footprint, `0.1%` CPU) + ephemeral zero-Metal CPU-bitmap popover and non-activating top-right warning banner with **1-click Lower Volume (-15%)**, **Snooze 15m**, and automatic quiet dismissal.
+- **Quick presets, custom slider & Night Quiet Hours**: `Night (55 dB)`, `Apt (65 dB)`, `Day (75 dB)` presets, `35–90 dB` custom slider, automatic `22:00–08:00` Night Quiet Hours schedule, Launch at Login (`SMAppService`), `quietbar://` URL automation, and zero-overhead out-of-process GitHub Releases update checker.
+
+**Assets**: `QuietBar-1.0.0-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`

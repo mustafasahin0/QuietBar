@@ -1,0 +1,489 @@
+#include "../src/QBAudioMath.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+static int gFailures = 0;
+
+#define EXPECT_EQ_INT(expr, expected) do { \
+    int _got = (expr); \
+    int _exp = (expected); \
+    if (_got != _exp) { \
+        fprintf(stderr, "FAIL %s:%d: %s -> got %d, expected %d\n", __FILE__, __LINE__, #expr, _got, _exp); \
+        gFailures++; \
+    } \
+} while (0)
+
+#define EXPECT_NEAR(expr, expected, tol) do { \
+    double _got = (expr); \
+    double _exp = (expected); \
+    if (!isfinite(_got) || fabs(_got - _exp) > (tol)) { \
+        fprintf(stderr, "FAIL %s:%d: %s -> got %.3f, expected %.3f (±%.3f)\n", \
+                __FILE__, __LINE__, #expr, _got, _exp, (double)(tol)); \
+        gFailures++; \
+    } \
+} while (0)
+
+#define EXPECT_EQ_STR(got, expected) do { \
+    if (strcmp((got), (expected)) != 0) { \
+        fprintf(stderr, "FAIL %s:%d: got \"%s\", expected \"%s\"\n", __FILE__, __LINE__, (got), (expected)); \
+        gFailures++; \
+    } \
+} while (0)
+
+#define EXPECT_TRUE(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "FAIL %s:%d: expected true: %s\n", __FILE__, __LINE__, #expr); \
+        gFailures++; \
+    } \
+} while (0)
+
+#define EXPECT_FALSE(expr) do { \
+    if ((expr)) { \
+        fprintf(stderr, "FAIL %s:%d: expected false: %s\n", __FILE__, __LINE__, #expr); \
+        gFailures++; \
+    } \
+} while (0)
+
+static double measure_aweight_gain_db(double freqHz, double sampleRate) {
+    QBAWeightFilter f;
+    qb_aweight_init(&f, sampleRate);
+
+    // Warm up filter to eliminate startup transient (0.25s)
+    size_t warmup = (size_t)(sampleRate * 0.25);
+    size_t measure = (size_t)(sampleRate * 0.25);
+    double w = 2.0 * M_PI * freqHz / sampleRate;
+    for (size_t i = 0; i < warmup; i++) {
+        (void)qb_aweight_process_sample(&f, sin(w * (double)i));
+    }
+
+    double inSq = 0.0, outSq = 0.0;
+    for (size_t i = warmup; i < warmup + measure; i++) {
+        double x = sin(w * (double)i);
+        double y = qb_aweight_process_sample(&f, x);
+        inSq += x * x;
+        outSq += y * y;
+    }
+    return 10.0 * log10(outSq / inSq);
+}
+
+static void test_aweighting_iec61672(void) {
+    const double rates[2] = { 48000.0, 44100.0 };
+    for (int r = 0; r < 2; r++) {
+        double sr = rates[r];
+        // Reference IEC 61672-1 Class 1 A-weighting response
+        EXPECT_NEAR(measure_aweight_gain_db(1000.0, sr),   0.0, 0.15);
+        EXPECT_NEAR(measure_aweight_gain_db(500.0,  sr),  -3.2, 0.35);
+        EXPECT_NEAR(measure_aweight_gain_db(250.0,  sr),  -8.6, 0.45);
+        EXPECT_NEAR(measure_aweight_gain_db(100.0,  sr), -19.1, 0.65);
+        EXPECT_NEAR(measure_aweight_gain_db(4000.0, sr),  +1.0, 0.45);
+        EXPECT_NEAR(measure_aweight_gain_db(8000.0, sr),  -1.1, 0.85);
+    }
+
+    // Verify float, int16, int32 batch helpers at 1 kHz produce consistent RMS
+    QBAWeightFilter ff, f16, f32;
+    qb_aweight_init(&ff, 48000.0);
+    qb_aweight_init(&f16, 48000.0);
+    qb_aweight_init(&f32, 48000.0);
+
+    enum { N = 4800 };
+    float *bufF = (float *)malloc(sizeof(float) * N * 2);
+    int16_t *buf16 = (int16_t *)malloc(sizeof(int16_t) * N);
+    int32_t *buf32 = (int32_t *)malloc(sizeof(int32_t) * N);
+    for (int i = 0; i < N; i++) {
+        double s = 0.5 * sin(2.0 * M_PI * 1000.0 * (double)i / 48000.0);
+        bufF[i * 2] = (float)s;
+        bufF[i * 2 + 1] = (float)s;
+        buf16[i] = (int16_t)llround(s * 32767.0);
+        buf32[i] = (int32_t)llround(s * 2147483647.0);
+    }
+    double msF  = qb_aweight_process_float(&ff, bufF, N, 2, 2) / (double)N;
+    double ms16 = qb_aweight_process_int16(&f16, buf16, N, 1) / (double)N;
+    double ms32 = qb_aweight_process_int32(&f32, buf32, N, 1) / (double)N;
+    // Expected mean-square of 0.5 * sin(wt) is 0.125
+    EXPECT_NEAR(msF,  0.125, 0.01);
+    EXPECT_NEAR(ms16, 0.125, 0.01);
+    EXPECT_NEAR(ms32, 0.125, 0.01);
+
+    // NaN/Inf resilience
+    double yNan = qb_aweight_process_sample(&ff, NAN);
+    EXPECT_TRUE(isfinite(yNan));
+
+    free(bufF);
+    free(buf16);
+    free(buf32);
+}
+
+static void test_dba_conversion_and_clamps(void) {
+    EXPECT_NEAR(qb_rms_to_dba(0.0, 100.0), kQBMinDisplayDBA, 0.01);
+    EXPECT_NEAR(qb_rms_to_dba(-1.0, 100.0), kQBMinDisplayDBA, 0.01);
+    EXPECT_NEAR(qb_rms_to_dba(NAN, 100.0), kQBMinDisplayDBA, 0.01);
+    EXPECT_NEAR(qb_rms_to_dba(1.0, 100.0), 100.0, 0.01);
+    EXPECT_NEAR(qb_rms_to_dba(0.0001, 100.0), 60.0, 0.01); // -40 dBFS + 100 = 60 dBA
+    EXPECT_NEAR(qb_rms_to_dba(0.0001, 94.0),  54.0, 0.01); // -6 dB trim
+    EXPECT_NEAR(qb_rms_to_dba(100.0, 100.0), kQBMaxDisplayDBA, 0.01);
+
+    EXPECT_EQ_INT(qb_clamp_threshold_db(20), kQBMinThresholdDB);
+    EXPECT_EQ_INT(qb_clamp_threshold_db(65), 65);
+    EXPECT_EQ_INT(qb_clamp_threshold_db(99), kQBMaxThresholdDB);
+    EXPECT_EQ_INT(qb_clamp_calibration_db(-30), kQBMinCalibrationTrimDB);
+    EXPECT_EQ_INT(qb_clamp_calibration_db(25), kQBMaxCalibrationTrimDB);
+    EXPECT_EQ_INT(qb_clamp_hour(-1), 23);
+    EXPECT_EQ_INT(qb_clamp_hour(25), 1);
+
+    // Near-field MacBook speaker room compensation (-12 dB) + mic gain compensation
+    EXPECT_NEAR(qb_effective_calibration_offset_db(0, 0.0, false),  100.0, 0.01);
+    EXPECT_NEAR(qb_effective_calibration_offset_db(0, 0.0, true),    88.0, 0.01);
+    EXPECT_NEAR(qb_effective_calibration_offset_db(-5, 6.0, true),   77.0, 0.01);
+    EXPECT_NEAR(qb_effective_calibration_offset_db(4, -6.0, false), 110.0, 0.01);
+}
+
+static void test_alert_state_machine(void) {
+    QBAlertTracker t;
+    qb_tracker_init(&t);
+    double now = 100.0;
+
+    // Permission denied state
+    qb_tracker_step(&t, 70.0, 0.25, now, 60, false, true);
+    EXPECT_EQ_INT(t.state, QBMonitorStatePermissionNeeded);
+
+    // Standby state
+    now += 0.25;
+    qb_tracker_step(&t, 70.0, 0.25, now, 60, false, false);
+    EXPECT_EQ_INT(t.state, QBMonitorStateStandby);
+    EXPECT_FALSE(t.hasReading);
+
+    // Quiet baseline (45 dB)
+    for (int i = 0; i < 8; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 45.0, 0.25, now, 60, true, false);
+    }
+    EXPECT_EQ_INT(t.state, QBMonitorStateQuiet);
+    EXPECT_TRUE(t.hasReading);
+    EXPECT_NEAR(t.slowDBA, 45.0, 0.5);
+
+    // Brief spike (72 dB for 1.0s) must NOT trigger Warning
+    for (int i = 0; i < 4; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 72.0, 0.25, now, 60, true, false);
+        EXPECT_FALSE(t.warningJustTriggered);
+        EXPECT_TRUE(t.state != QBMonitorStateWarning);
+    }
+
+    // Drop back to quiet -> decays cleanly to Quiet
+    for (int i = 0; i < 16; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 45.0, 0.25, now, 60, true, false);
+    }
+    EXPECT_EQ_INT(t.state, QBMonitorStateQuiet);
+
+    // Sustained loudness (74 dB over 60 dB limit) triggers Warning after ~3s above limit
+    bool triggered = false;
+    for (int i = 0; i < 24; i++) { // 6 seconds max
+        now += 0.25;
+        qb_tracker_step(&t, 74.0, 0.25, now, 60, true, false);
+        if (t.warningJustTriggered) {
+            triggered = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(triggered);
+    EXPECT_EQ_INT(t.state, QBMonitorStateWarning);
+
+    // Hysteresis test: 58 dB is only 2 dB below 60 dB (needs <= 56 dB) -> must remain Warning
+    for (int i = 0; i < 20; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 58.0, 0.25, now, 60, true, false);
+    }
+    EXPECT_EQ_INT(t.state, QBMonitorStateWarning);
+
+    // Dropping to 48 dB (well below 56 dB) auto-clears Warning after 3s
+    bool cleared = false;
+    for (int i = 0; i < 24; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 48.0, 0.25, now, 60, true, false);
+        if (t.warningJustCleared) {
+            cleared = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(cleared);
+    EXPECT_EQ_INT(t.state, QBMonitorStateQuiet);
+
+    // Re-trigger and test Dismiss Cooldown (45s)
+    for (int i = 0; i < 24 && t.state != QBMonitorStateWarning; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 76.0, 0.25, now, 60, true, false);
+    }
+    EXPECT_EQ_INT(t.state, QBMonitorStateWarning);
+
+    qb_tracker_dismiss_warning(&t, now);
+    EXPECT_EQ_INT(t.state, QBMonitorStateQuiet);
+
+    // During 45s cooldown, sustained 78 dB does NOT re-trigger
+    for (int i = 0; i < 40; i++) { // 10 seconds inside cooldown
+        now += 0.25;
+        qb_tracker_step(&t, 78.0, 0.25, now, 60, true, false);
+        EXPECT_FALSE(t.warningJustTriggered);
+    }
+
+    // Advance past 45s cooldown -> warning triggers again
+    now += 40.0;
+    bool retriggered = false;
+    for (int i = 0; i < 20; i++) {
+        now += 0.25;
+        qb_tracker_step(&t, 78.0, 0.25, now, 60, true, false);
+        if (t.warningJustTriggered) {
+            retriggered = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(retriggered);
+
+    // Snooze 15m suppresses warning and reports remaining seconds
+    qb_tracker_snooze(&t, now, 900.0);
+    EXPECT_EQ_INT(t.state, QBMonitorStateSnoozed);
+    EXPECT_EQ_INT(qb_tracker_snooze_remaining_sec(&t, now + 300.0), 600);
+
+    qb_tracker_step(&t, 82.0, 0.25, now + 300.0, 60, true, false);
+    EXPECT_EQ_INT(t.state, QBMonitorStateSnoozed);
+    EXPECT_FALSE(t.warningJustTriggered);
+
+    // Resume immediately un-snoozes
+    qb_tracker_resume(&t);
+    EXPECT_EQ_INT(qb_tracker_snooze_remaining_sec(&t, now + 301.0), 0);
+    EXPECT_EQ_INT(t.state, QBMonitorStateQuiet);
+}
+
+static void test_quiet_hours_and_boundaries(void) {
+    // Overnight 22:00 - 08:00
+    EXPECT_TRUE(qb_is_quiet_hours(22, 22, 8));
+    EXPECT_TRUE(qb_is_quiet_hours(23, 22, 8));
+    EXPECT_TRUE(qb_is_quiet_hours(0,  22, 8));
+    EXPECT_TRUE(qb_is_quiet_hours(7,  22, 8));
+    EXPECT_FALSE(qb_is_quiet_hours(8,  22, 8));
+    EXPECT_FALSE(qb_is_quiet_hours(14, 22, 8));
+    EXPECT_FALSE(qb_is_quiet_hours(21, 22, 8));
+
+    // Same-day window 01:00 - 06:00
+    EXPECT_TRUE(qb_is_quiet_hours(1, 1, 6));
+    EXPECT_TRUE(qb_is_quiet_hours(5, 1, 6));
+    EXPECT_FALSE(qb_is_quiet_hours(6, 1, 6));
+    EXPECT_FALSE(qb_is_quiet_hours(23, 1, 6));
+
+    // Effective limit uses night threshold when stricter, never relaxes a stricter manual limit
+    bool nightActive = false;
+    EXPECT_EQ_INT(qb_effective_threshold_db(65, 55, true, 23, 22, 8, &nightActive), 55);
+    EXPECT_TRUE(nightActive);
+    EXPECT_EQ_INT(qb_effective_threshold_db(48, 55, true, 23, 22, 8, &nightActive), 48);
+    EXPECT_TRUE(nightActive);
+    EXPECT_EQ_INT(qb_effective_threshold_db(65, 55, true, 15, 22, 8, &nightActive), 65);
+    EXPECT_FALSE(nightActive);
+    EXPECT_EQ_INT(qb_effective_threshold_db(65, 55, false, 23, 22, 8, &nightActive), 65);
+    EXPECT_FALSE(nightActive);
+
+    // Seconds until next boundary
+    EXPECT_EQ_INT(qb_seconds_until_next_boundary(21, 30, 0, 22, 8), 1800);  // 30m to 22:00
+    EXPECT_EQ_INT(qb_seconds_until_next_boundary(23, 0,  0, 22, 8), 32400); // 9h to 08:00
+    EXPECT_EQ_INT(qb_seconds_until_next_boundary(7,  59, 45, 22, 8), 15);   // 15s to 08:00
+}
+
+static void test_headphone_classifier(void) {
+    EXPECT_FALSE(qb_is_headphone_device(0x626C746Eu, 0x6973706Bu, "MacBook Pro Speakers"));
+    EXPECT_TRUE(qb_is_headphone_device(0x626C746Eu,  0x6864706Eu, "External Headphones"));
+    EXPECT_TRUE(qb_is_headphone_device(0x626C7565u,  0,           "Mustafa's AirPods Pro"));
+    EXPECT_TRUE(qb_is_headphone_device(0x626C7565u,  0,           "WH-1000XM5"));
+    EXPECT_TRUE(qb_is_headphone_device(0x626C7565u,  0,           "Beats Studio3"));
+    EXPECT_FALSE(qb_is_headphone_device(0x626C7565u, 0,           "JBL Flip 6 Speaker"));
+    EXPECT_FALSE(qb_is_headphone_device(0,           0,           "HomePod mini"));
+    EXPECT_FALSE(qb_is_headphone_device(0,           0,           "Sonos Era 100"));
+    EXPECT_FALSE(qb_is_headphone_device(0,           0,           "LG HDR 4K"));
+}
+
+static void test_formatting_url_and_lock(void) {
+    char txt[8];
+    EXPECT_EQ_INT(qb_format_menubar_db(54, true, false, txt), 5);
+    EXPECT_EQ_STR(txt, "54 dB");
+    EXPECT_EQ_INT(qb_format_menubar_db(0, false, false, txt), 5);
+    EXPECT_EQ_STR(txt, "-- dB");
+    EXPECT_EQ_INT(qb_format_menubar_db(54, false, true, txt), 4);
+    EXPECT_EQ_STR(txt, "mic?");
+
+    QBURLAction act = QBURLActionNone;
+    int val = 0;
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://open", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionOpen);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://snooze", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSnooze); EXPECT_EQ_INT(val, 900);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://snooze/30m", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSnooze); EXPECT_EQ_INT(val, 1800);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://resume", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionResume);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://limit/55", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetLimit); EXPECT_EQ_INT(val, 55);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://preset/night", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetPreset); EXPECT_EQ_INT(val, kQBPresetNightDB);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://mode/always", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetMode); EXPECT_EQ_INT(val, 1);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://mode/auto", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetMode); EXPECT_EQ_INT(val, 0);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://lower", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionLowerVol);
+
+    EXPECT_TRUE(qb_parse_url_command("quietbar://avg/30s", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetAvgWindow); EXPECT_EQ_INT(val, kQBAvgWindow30s);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://avg/1m", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetAvgWindow); EXPECT_EQ_INT(val, kQBAvgWindow1m);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://avg/5m", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetAvgWindow); EXPECT_EQ_INT(val, kQBAvgWindow5m);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://bar/avg", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetBarSource); EXPECT_EQ_INT(val, 1);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://bar/live", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetBarSource); EXPECT_EQ_INT(val, 0);
+
+    // Rejections
+    EXPECT_FALSE(qb_parse_url_command("quietbar://quit", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://limit/99", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://limit/10", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://snooze/0m", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://avg/2h", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://bar/other", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://limit/55%00", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("https://example.com", &act, &val));
+
+    char lockPath[320];
+    qb_build_lock_path(lockPath, sizeof(lockPath));
+    EXPECT_TRUE(lockPath[0] == '/');
+    EXPECT_TRUE(strstr(lockPath, "quietbar") != NULL);
+    EXPECT_TRUE(strstr(lockPath, ".lock") != NULL);
+}
+
+static void test_rolling_laeq_average(void) {
+    QBRollingAverage avg;
+    qb_avg_init(&avg);
+
+    double outDB = 0.0;
+    int validSec = 0;
+    EXPECT_FALSE(qb_avg_compute(&avg, 100.0, kQBAvgWindow1m, &outDB, &validSec));
+    EXPECT_EQ_INT(validSec, 0);
+
+    // Window formatting & clamping
+    char winLbl[8];
+    qb_format_avg_window(30, winLbl);  EXPECT_EQ_STR(winLbl, "30s");
+    qb_format_avg_window(60, winLbl);  EXPECT_EQ_STR(winLbl, "1m");
+    qb_format_avg_window(300, winLbl); EXPECT_EQ_STR(winLbl, "5m");
+    EXPECT_EQ_INT(qb_clamp_avg_window_sec(15), 30);
+    EXPECT_EQ_INT(qb_clamp_avg_window_sec(45), 60);
+    EXPECT_EQ_INT(qb_clamp_avg_window_sec(900), 300);
+
+    // Immediate availability on first sub-second sample
+    qb_avg_push(&avg, 52.0, 100.25);
+    EXPECT_TRUE(qb_avg_compute(&avg, 100.25, kQBAvgWindow1m, &outDB, &validSec));
+    EXPECT_EQ_INT(validSec, 1);
+    EXPECT_NEAR(outDB, 52.0, 0.05);
+
+    // Logarithmic energy average (LAeq): 30s at 40 dB + 30s at 70 dB => 10*log10((10^4 + 10^7)/2) ~= 66.99 dB
+    qb_avg_init(&avg);
+    for (int s = 0; s < 30; s++) {
+        // Push 4 ticks per second to verify sub-second coalescing doesn't distort weighting
+        for (int k = 0; k < 4; k++) {
+            qb_avg_push(&avg, 40.0, 1000.0 + (double)s + 0.25 * (double)k);
+        }
+    }
+    for (int s = 30; s < 60; s++) {
+        // Push 2 ticks per second -> equal 1-second weight to the 4-tick seconds above
+        qb_avg_push(&avg, 70.0, 1000.0 + (double)s + 0.0);
+        qb_avg_push(&avg, 70.0, 1000.0 + (double)s + 0.5);
+    }
+    double now = 1059.5;
+    EXPECT_TRUE(qb_avg_compute(&avg, now, kQBAvgWindow1m, &outDB, &validSec));
+    EXPECT_EQ_INT(validSec, 60);
+    EXPECT_NEAR(outDB, 66.99, 0.08);
+
+    // Same ring buffer simultaneously yields 70.0 dB for the last 30s window
+    EXPECT_TRUE(qb_avg_compute(&avg, now, kQBAvgWindow30s, &outDB, &validSec));
+    EXPECT_EQ_INT(validSec, 30);
+    EXPECT_NEAR(outDB, 70.0, 0.05);
+
+    // Calibration shift adjusts existing rolling history immediately by deltaDB
+    qb_avg_shift_db(&avg, -5.0);
+    EXPECT_TRUE(qb_avg_compute(&avg, now, kQBAvgWindow30s, &outDB, &validSec));
+    EXPECT_NEAR(outDB, 65.0, 0.08);
+    EXPECT_TRUE(qb_avg_compute(&avg, now, kQBAvgWindow1m, &outDB, &validSec));
+    EXPECT_NEAR(outDB, 61.99, 0.08);
+
+    // Ring buffer wraparound past 300s evicts old loud spikes completely
+    qb_avg_init(&avg);
+    for (int s = 0; s < 10; s++) {
+        qb_avg_push(&avg, 85.0, 2000.0 + (double)s);
+    }
+    for (int s = 10; s < 350; s++) {
+        qb_avg_push(&avg, 45.0, 2000.0 + (double)s);
+    }
+    EXPECT_TRUE(qb_avg_compute(&avg, 2349.5, kQBAvgWindow5m, &outDB, &validSec));
+    EXPECT_EQ_INT(validSec, 300);
+    EXPECT_NEAR(outDB, 45.0, 0.05);
+
+    // Automatic stale-sample expiration after a 10-minute Standby pause (zero timers needed)
+    EXPECT_FALSE(qb_avg_compute(&avg, 2950.0, kQBAvgWindow5m, &outDB, &validSec));
+    EXPECT_EQ_INT(validSec, 0);
+}
+
+static void test_update_semver_and_headers(void) {
+    EXPECT_TRUE(qb_is_version_newer("v1.1.0", "v1.0.0"));
+    EXPECT_TRUE(qb_is_version_newer("v2.0.0", "v1.9.9"));
+    EXPECT_FALSE(qb_is_version_newer("v1.0.0", "v1.0.0"));
+    EXPECT_FALSE(qb_is_version_newer("v1.0.0", "v1.1.0"));
+    EXPECT_FALSE(qb_is_version_newer("not-a-ver", "v1.0.0"));
+
+    char tag[16] = {0};
+    const char *validHdr =
+        "HTTP/2 302 \r\n"
+        "location: https://github.com/mustafasahin0/QuietBar/releases/tag/v1.1.0\r\n\r\n";
+    EXPECT_TRUE(qb_extract_github_release_tag(validHdr, tag));
+    EXPECT_EQ_STR(tag, "v1.1.0");
+
+    // Reject untrusted redirect host or HTTP downgrade
+    const char *evilHdr =
+        "HTTP/2 302 \r\n"
+        "location: https://evil.example.com/mustafasahin0/QuietBar/releases/tag/v9.9.9\r\n\r\n";
+    EXPECT_FALSE(qb_extract_github_release_tag(evilHdr, tag));
+
+    const char *httpHdr =
+        "HTTP/1.1 302 Found\r\n"
+        "location: http://github.com/mustafasahin0/QuietBar/releases/tag/v9.9.9\r\n\r\n";
+    EXPECT_FALSE(qb_extract_github_release_tag(httpHdr, tag));
+}
+
+int main(void) {
+    test_aweighting_iec61672();
+    test_dba_conversion_and_clamps();
+    test_alert_state_machine();
+    test_quiet_hours_and_boundaries();
+    test_headphone_classifier();
+    test_formatting_url_and_lock();
+    test_rolling_laeq_average();
+    test_update_semver_and_headers();
+
+    if (gFailures > 0) {
+        fprintf(stderr, "QuietBar tests FAILED (%d failures)\n", gFailures);
+        return 1;
+    }
+    printf("All QuietBar unit tests passed.\n");
+    return 0;
+}
