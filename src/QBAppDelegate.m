@@ -128,7 +128,7 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     if ([ver isKindOfClass:[NSString class]] && ver.length > 0) {
         snprintf(_versionText, sizeof(_versionText), "v%s", ver.UTF8String);
     } else {
-        strlcpy(_versionText, "v1.1.0", sizeof(_versionText));
+        strlcpy(_versionText, "v1.1.1", sizeof(_versionText));
     }
 
     // Fixed-width status bar item (zero horizontal jitter)
@@ -151,7 +151,7 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
         if (!s) return NO;
         BOOL ok = [s->_audioEngine lowerOutputVolumeByStep:0.15f newVolumePercent:outNewPercent];
         if (ok) {
-            qb_autovol_note_manual_lower(&s->_autoVol, s->_audioEngine.outputVolumeScalar);
+            qb_autovol_note_manual_lower(&s->_autoVol, s->_audioEngine.outputVolumeScalar, qb_monotonic_now());
             if (outNewPercent && *outNewPercent >= 0) {
                 s->_cachedOutputVolumePercent = *outNewPercent;
             }
@@ -218,9 +218,9 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
     (void)notification;
-    [self stopUITickTimer];
-    [self cancelQuietBoundaryTimer];
-    [self cancelSnoozeExpiryTimer];
+    qb_cancel_timer(&_uiTickTimer);
+    qb_cancel_timer(&_quietBoundaryTimer);
+    qb_cancel_timer(&_snoozeExpiryTimer);
     [self closePopover];
     [_alertBanner dismiss];
     [_audioEngine stop];
@@ -331,9 +331,23 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
 // Sleep, Wake, Clock & One-Shot Boundary Timers (0.0% Idle CPU)
 // -----------------------------------------------------------------------------
 
+static void qb_cancel_timer(dispatch_source_t __strong *t) {
+    if (t && *t) {
+        dispatch_source_cancel(*t);
+        *t = nil;
+    }
+}
+
+static int qb_cycle_hour(int cur, const int *vals, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (cur == vals[i]) return vals[(i + 1) % n];
+    }
+    return vals[0];
+}
+
 - (void)handleSystemWillSleep:(NSNotification *)note {
     (void)note;
-    [self stopUITickTimer];
+    qb_cancel_timer(&_uiTickTimer);
     qb_autovol_reset_session(&_autoVol);
     [_alertBanner dismiss];
     [_audioEngine handleSystemWillSleep];
@@ -355,15 +369,8 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     [self refreshAllUI];
 }
 
-- (void)cancelQuietBoundaryTimer {
-    if (_quietBoundaryTimer) {
-        dispatch_source_cancel(_quietBoundaryTimer);
-        _quietBoundaryTimer = nil;
-    }
-}
-
 - (void)scheduleNextQuietHoursBoundary {
-    [self cancelQuietBoundaryTimer];
+    qb_cancel_timer(&_quietBoundaryTimer);
     if (!_quietHoursEnabled || _quietStartHour == _quietEndHour) return;
 
     int min = 0, sec = 0;
@@ -388,15 +395,8 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     dispatch_resume(t);
 }
 
-- (void)cancelSnoozeExpiryTimer {
-    if (_snoozeExpiryTimer) {
-        dispatch_source_cancel(_snoozeExpiryTimer);
-        _snoozeExpiryTimer = nil;
-    }
-}
-
 - (void)syncSnoozeExpiryTimer {
-    [self cancelSnoozeExpiryTimer];
+    qb_cancel_timer(&_snoozeExpiryTimer);
     int remSec = qb_tracker_snooze_remaining_sec(&_tracker, qb_monotonic_now());
     if (remSec <= 0) return;
 
@@ -409,7 +409,7 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     dispatch_source_set_event_handler(t, ^{
         __strong typeof(weakSelf) s = weakSelf;
         if (!s) return;
-        [s cancelSnoozeExpiryTimer];
+        qb_cancel_timer(&s->_snoozeExpiryTimer);
         [s stepMonitoringTick];
     });
     _snoozeExpiryTimer = t;
@@ -441,7 +441,7 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
 
 - (void)startUITickTimerFast:(BOOL)fast {
     if (_uiTickTimer && _uiTickFastMode == fast) return;
-    [self stopUITickTimer];
+    qb_cancel_timer(&_uiTickTimer);
     _uiTickFastMode = fast;
     _lastTickMonotonic = qb_monotonic_now();
     uint64_t intervalMs = fast ? 250ULL : 500ULL;
@@ -458,13 +458,6 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     });
     _uiTickTimer = t;
     dispatch_resume(t);
-}
-
-- (void)stopUITickTimer {
-    if (_uiTickTimer) {
-        dispatch_source_cancel(_uiTickTimer);
-        _uiTickTimer = nil;
-    }
 }
 
 static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngine *eng) {
@@ -501,7 +494,7 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
     if (needTick) {
         [self startUITickTimerFast:(_panel != nil)];
     } else {
-        [self stopUITickTimer];
+        qb_cancel_timer(&_uiTickTimer);
         _hasRawSample = NO;
         _lastSampleSeq = 0;
         // Immediately step tracker to Standby/PermissionNeeded so UI and banner clear cleanly
@@ -663,44 +656,42 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
     if (btn) {
         char winLbl[8];
         qb_format_avg_window(_avgWindowSec, winLbl);
-        NSString *tip;
+        char tipBuf[120];
+        BOOL avActive = (_autoVolumeEnabled && (_autoVol.isDucking || _autoVol.isBoosting) && _cachedOutputVolumePercent >= 0);
+        const char *avArrow = _autoVol.isDucking ? "\xE2\x86\x93" : "\xE2\x86\x91";
         if (permNeeded) {
-            tip = @"QuietBar — Click to enable Microphone access";
+            strlcpy(tipBuf, "QuietBar \xE2\x80\x94 Click to enable Microphone access", sizeof(tipBuf));
         } else if (_tracker.state == QBMonitorStateWarning) {
             if (hasAvg) {
-                tip = [NSString stringWithFormat:@"QuietBar — Too Loud (%d dB · %s avg %d dB / %d dB limit)",
-                       roundedLiveDB, winLbl, roundedAvgDB, activeLimit];
+                snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 Too Loud (%d dB \xC2\xB7 %s avg %d dB / %d dB limit)",
+                         roundedLiveDB, winLbl, roundedAvgDB, activeLimit);
             } else {
-                tip = [NSString stringWithFormat:@"QuietBar — Too Loud (%d dB / %d dB limit)", roundedLiveDB, activeLimit];
+                snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 Too Loud (%d dB / %d dB limit)",
+                         roundedLiveDB, activeLimit);
             }
         } else if (_tracker.state == QBMonitorStateSnoozed) {
             int remM = MAX(1, (qb_tracker_snooze_remaining_sec(&_tracker, now) + 59) / 60);
-            tip = [NSString stringWithFormat:@"QuietBar — Snoozed (%dm left · ⌥-Click to resume)", remM];
+            snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 Snoozed (%dm left \xC2\xB7 \xE2\x8C\xA5-Click to resume)", remM);
         } else if (!hasReading) {
             if (hasAvg) {
-                tip = [NSString stringWithFormat:@"QuietBar — Standby (%s avg %d dB · 0%% CPU)", winLbl, roundedAvgDB];
+                snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 Standby (%s avg %d dB \xC2\xB7 0%% CPU)", winLbl, roundedAvgDB);
             } else {
-                tip = @"QuietBar — Standby (0% CPU · ⌥-Click to snooze)";
+                strlcpy(tipBuf, "QuietBar \xE2\x80\x94 Standby (0% CPU \xC2\xB7 \xE2\x8C\xA5-Click to snooze)", sizeof(tipBuf));
             }
+        } else if (avActive && hasAvg) {
+            snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 %d dB (%s avg %d dB \xC2\xB7 Auto Vol %s %d%% \xC2\xB7 Limit %d dB)",
+                     useAvgInBar ? roundedAvgDB : roundedLiveDB, winLbl, roundedAvgDB, avArrow, _cachedOutputVolumePercent, activeLimit);
         } else if (useAvgInBar) {
-            if (_autoVolumeEnabled && _autoVol.isDucking && _cachedOutputVolumePercent >= 0) {
-                tip = [NSString stringWithFormat:@"QuietBar — %d dB (%s avg · Auto Vol ↓ %d%% · Limit %d dB)",
-                       roundedAvgDB, winLbl, _cachedOutputVolumePercent, activeLimit];
-            } else {
-                tip = [NSString stringWithFormat:@"QuietBar — %d dB (%s avg · Live %d dB · Limit %d dB)",
-                       roundedAvgDB, winLbl, roundedLiveDB, activeLimit];
-            }
+            snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 %d dB (%s avg \xC2\xB7 Live %d dB \xC2\xB7 Limit %d dB)",
+                     roundedAvgDB, winLbl, roundedLiveDB, activeLimit);
         } else if (hasAvg) {
-            if (_autoVolumeEnabled && _autoVol.isDucking && _cachedOutputVolumePercent >= 0) {
-                tip = [NSString stringWithFormat:@"QuietBar — %d dB (%s avg %d dB · Auto Vol ↓ %d%% · Limit %d dB)",
-                       roundedLiveDB, winLbl, roundedAvgDB, _cachedOutputVolumePercent, activeLimit];
-            } else {
-                tip = [NSString stringWithFormat:@"QuietBar — %d dB (%s avg %d dB · Limit %d dB)",
-                       roundedLiveDB, winLbl, roundedAvgDB, activeLimit];
-            }
+            snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 %d dB (%s avg %d dB \xC2\xB7 Limit %d dB)",
+                     roundedLiveDB, winLbl, roundedAvgDB, activeLimit);
         } else {
-            tip = [NSString stringWithFormat:@"QuietBar — %d dB (Limit: %d dB · ⌥-Click to snooze)", roundedLiveDB, activeLimit];
+            snprintf(tipBuf, sizeof(tipBuf), "QuietBar \xE2\x80\x94 %d dB (Limit: %d dB \xC2\xB7 \xE2\x8C\xA5-Click to snooze)",
+                     roundedLiveDB, activeLimit);
         }
+        NSString *tip = [NSString stringWithUTF8String:tipBuf];
         btn.toolTip = tip;
         [btn setAccessibilityLabel:tip];
     }
@@ -732,9 +723,11 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
         snap.canControlVolume = _audioEngine.canControlOutputVolume ? true : false;
         snap.autoVolumeEnabled = _autoVolumeEnabled ? true : false;
         snap.autoVolumeDucking = (_autoVolumeEnabled && _autoVol.isDucking) ? true : false;
+        snap.autoVolumeBoosting = (_autoVolumeEnabled && _autoVol.isBoosting) ? true : false;
         snap.autoVolumeAtFloor = (_autoVolumeEnabled && _autoVol.atFloor) ? true : false;
+        snap.autoVolumeAtCeiling = (_autoVolumeEnabled && _autoVol.atCeiling) ? true : false;
+        snap.autoVolumeSilenceStalled = (_autoVolumeEnabled && _autoVol.silenceStalled) ? true : false;
         snap.autoVolumeManualPaused = (_autoVolumeEnabled && qb_autovol_is_manual_paused(&_autoVol, now)) ? true : false;
-        snap.autoVolumeCeilingPercent = (_autoVol.hasCeiling) ? (int)lroundf(_autoVol.ceilingScalar * 100.0f) : 0;
         snap.nearFieldCompActive = _audioEngine.nearFieldCompActive ? true : false;
         snap.launchAtLoginAvailable = _cachedLaunchAtLoginAvailable ? true : false;
         snap.launchAtLoginEnabled = _cachedLaunchAtLoginEnabled ? true : false;
@@ -767,7 +760,7 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
 
 - (void)resumeFromSnooze {
     qb_tracker_resume(&_tracker);
-    [self cancelSnoozeExpiryTimer];
+    qb_cancel_timer(&_snoozeExpiryTimer);
     [self refreshAllUI];
 }
 
@@ -1019,14 +1012,7 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
 
 - (void)popoverDidCycleQuietStartHour {
     static const int kStarts[] = { 20, 21, 22, 23, 0 };
-    int next = kStarts[0];
-    for (size_t i = 0; i < sizeof(kStarts) / sizeof(kStarts[0]); i++) {
-        if (_quietStartHour == kStarts[i]) {
-            next = kStarts[(i + 1) % (sizeof(kStarts) / sizeof(kStarts[0]))];
-            break;
-        }
-    }
-    _quietStartHour = next;
+    _quietStartHour = qb_cycle_hour(_quietStartHour, kStarts, 5);
     _nightOverrideWindowId = 0;
     _nightOverrideThresholdDB = 0;
     [self savePreferences];
@@ -1036,14 +1022,7 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
 
 - (void)popoverDidCycleQuietEndHour {
     static const int kEnds[] = { 6, 7, 8, 9, 10 };
-    int next = kEnds[0];
-    for (size_t i = 0; i < sizeof(kEnds) / sizeof(kEnds[0]); i++) {
-        if (_quietEndHour == kEnds[i]) {
-            next = kEnds[(i + 1) % (sizeof(kEnds) / sizeof(kEnds[0]))];
-            break;
-        }
-    }
-    _quietEndHour = next;
+    _quietEndHour = qb_cycle_hour(_quietEndHour, kEnds, 5);
     _nightOverrideWindowId = 0;
     _nightOverrideThresholdDB = 0;
     [self savePreferences];
@@ -1085,7 +1064,7 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
 - (void)popoverDidRequestLowerVolume {
     int newPct = -1;
     if ([_audioEngine lowerOutputVolumeByStep:0.15f newVolumePercent:&newPct]) {
-        qb_autovol_note_manual_lower(&_autoVol, _audioEngine.outputVolumeScalar);
+        qb_autovol_note_manual_lower(&_autoVol, _audioEngine.outputVolumeScalar, qb_monotonic_now());
         if (newPct >= 0) _cachedOutputVolumePercent = newPct;
         if ([_panel.contentView isKindOfClass:[QBPopoverView class]]) {
             [(QBPopoverView *)_panel.contentView flashVolumeLoweredPercent:newPct];
@@ -1225,7 +1204,7 @@ static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngin
         case QBURLActionLowerVol: {
             int newPct = -1;
             if ([_audioEngine lowerOutputVolumeByStep:0.15f newVolumePercent:&newPct]) {
-                qb_autovol_note_manual_lower(&_autoVol, _audioEngine.outputVolumeScalar);
+                qb_autovol_note_manual_lower(&_autoVol, _audioEngine.outputVolumeScalar, qb_monotonic_now());
                 if (newPct >= 0) _cachedOutputVolumePercent = newPct;
             }
             [self refreshAllUI];

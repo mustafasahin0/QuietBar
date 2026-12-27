@@ -38,20 +38,26 @@ static const double kQBSustainedTriggerSec     = 3.0;   // Sustained seconds abo
 static const double kQBClearHoldSec            = 3.0;   // Sustained quiet seconds before auto-clearing warning
 static const double kQBClearHysteresisDB       = 4.0;   // Drop below (limit - 4 dB) to auto-clear warning
 
-// Dynamic Auto Volume controller bounds & dynamics (Auto-Lower + Gentle Restore)
+// Dynamic Auto Volume controller bounds & dynamics (Bidirectional Auto-Leveler)
 static const float  kQBAutoVolFloorScalar         = 0.05f;  // Never mute below 5% unless already lower
-static const float  kQBAutoVolMinDownStep         = 0.03f;  // 3% minimum downward step
-static const float  kQBAutoVolMaxDownStep         = 0.12f;  // 12% maximum single downward step
-static const float  kQBAutoVolDownGainPerDB       = 0.014f; // Proportional scalar drop per dB excess
-static const double kQBAutoVolTargetMarginDB      = 1.0;    // Aim 1 dB below limit when stepping down
+static const float  kQBAutoVolMaxAutoScalar       = 0.80f;  // Max automatic boost ceiling (80%)
+static const float  kQBAutoVolMinDownStep         = 0.04f;  // 4% minimum downward step
+static const float  kQBAutoVolMaxDownStep         = 0.14f;  // 14% maximum single downward step
+static const float  kQBAutoVolDownGainPerDB       = 0.016f; // Proportional scalar drop per dB excess
+static const double kQBAutoVolTargetMarginDB      = 2.0;    // Aim 2 dB below limit when stepping down
 static const double kQBAutoVolAttackHoldSec       = 0.75;   // Sustained time above limit before ducking
-static const double kQBAutoVolDownCooldownSec     = 1.0;    // Acoustic settling time between downward steps
-static const float  kQBAutoVolUpStep              = 0.03f;  // 3% gentle restore step
-static const double kQBAutoVolRestoreHysteresisDB = 6.0;    // Must be >= 6 dB below limit to restore
-static const double kQBAutoVolRestoreFastMarginDB = 2.0;    // Fast dBA must also be >= 2 dB below limit
-static const double kQBAutoVolRestoreHoldSec      = 5.0;    // Sustained quiet time before restoring begins
-static const double kQBAutoVolUpCooldownSec       = 2.0;    // Settling time between upward restore steps
-static const double kQBAutoVolManualPauseSec      = 10.0;   // Pause after user manually raises volume
+static const double kQBAutoVolDownCooldownSec     = 0.9;    // Acoustic settling time between downward steps
+static const float  kQBAutoVolMinUpStep           = 0.03f;  // 3% minimum upward boost step
+static const float  kQBAutoVolMaxUpStep           = 0.06f;  // 6% maximum upward boost step
+static const float  kQBAutoVolUpGainPerDB         = 0.005f; // Gentle proportional scalar boost per dB deficit
+static const double kQBAutoVolBoostOffsetDB       = 8.0;    // Boost when slowDBA <= (limit - 8 dB)
+static const double kQBAutoVolBoostFastMarginDB   = 3.0;    // Fast dBA must also be <= (limit - 3 dB)
+static const double kQBAutoVolBoostHoldSec        = 2.5;    // Sustained quiet time before boosting begins
+static const double kQBAutoVolUpCooldownSec       = 1.5;    // Settling time between upward boost steps
+static const double kQBAutoVolResponseMinDB       = 0.8;    // Min room dB rise confirming live audio on boost
+static const double kQBAutoVolSilenceResumeDB     = 2.5;    // Fast dB rise above stall floor to resume boost
+static const double kQBAutoVolManualLowerPauseSec = 5.0;    // Brief pause if user raises during active duck
+static const double kQBAutoVolManualBoostPauseSec = 8.0;    // Pause boosting after user manually lowers volume
 static const float  kQBAutoVolExternalDeltaEps    = 0.012f; // Detect manual OS volume changes (>1.2%)
 
 typedef enum {
@@ -86,9 +92,9 @@ typedef enum {
 } QBURLAction;
 
 typedef enum {
-    QBAutoVolActionNone    = 0,
-    QBAutoVolActionLower   = 1,
-    QBAutoVolActionRestore = 2
+    QBAutoVolActionNone  = 0,
+    QBAutoVolActionLower = 1,
+    QBAutoVolActionBoost = 2
 } QBAutoVolAction;
 
 // Single Direct Form II Transposed biquad section
@@ -120,18 +126,25 @@ typedef struct {
     bool warningJustCleared;
 } QBAlertTracker;
 
-// Pure-C closed-loop dynamic volume controller (48 bytes, zero heap allocations)
+// Pure-C closed-loop bidirectional volume leveler (~80 bytes, zero heap allocations)
 typedef struct {
-    bool   isDucking;
-    bool   atFloor;
-    bool   hasCeiling;
-    bool   hasLastSet;
-    float  ceilingScalar;
-    float  lastSetScalar;
-    double overHoldSec;
-    double quietHoldSec;
-    double nextAdjustMonotonic;
-    double manualPauseUntilMonotonic;
+    bool    isDucking;
+    bool    isBoosting;
+    bool    atFloor;
+    bool    atCeiling;
+    bool    silenceStalled;
+    bool    hasLastSet;
+    bool    hasBoostRef;
+    uint8_t noResponseBoosts;
+    float   maxAutoScalar;
+    float   lastSetScalar;
+    double  boostRefDBA;
+    double  stallBaselineDBA;
+    double  overHoldSec;
+    double  quietHoldSec;
+    double  nextAdjustMonotonic;
+    double  manualLowerPauseUntil;
+    double  manualBoostPauseUntil;
 } QBAutoVolumeController;
 
 // Timestamped 1-second energy bucket (~2.4 KB static ring buffer for 30s/1m/5m LAeq)
@@ -197,7 +210,7 @@ int  qb_tracker_snooze_remaining_sec(const QBAlertTracker *t, double nowMonotoni
 void qb_autovol_init(QBAutoVolumeController *c);
 void qb_autovol_reset_session(QBAutoVolumeController *c);
 void qb_autovol_note_app_volume(QBAutoVolumeController *c, float actualScalar);
-void qb_autovol_note_manual_lower(QBAutoVolumeController *c, float actualScalar);
+void qb_autovol_note_manual_lower(QBAutoVolumeController *c, float actualScalar, double nowMonotonic);
 void qb_autovol_handle_external_volume(QBAutoVolumeController *c,
                                        float prevExpectedScalar,
                                        float liveScalar,

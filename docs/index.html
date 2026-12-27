@@ -31,9 +31,9 @@
     "alternateName": "QuietBar for macOS Menu Bar",
     "description": "Free, MIT open-source native macOS menu bar room noise and loudness guard (dBA) engineered in pure Objective-C + C with direct CoreAudio HAL capture, 13.5 MB physical footprint, 0.0% standby / 0.1% active CPU, IEC 61672-1 A-weighting, and rolling LAeq averaging.",
     "url": "https://mustafasahin0.github.io/QuietBar/",
-    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.0-universal.dmg",
+    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.1-universal.dmg",
     "codeRepository": "https://github.com/mustafasahin0/QuietBar",
-    "softwareVersion": "1.1.0",
+    "softwareVersion": "1.1.1",
     "operatingSystem": "macOS 13.0 or later (Apple Silicon & Intel)",
     "applicationCategory": "UtilitiesApplication",
     "applicationSubCategory": "Sound Level Meter & Loudness Guard",
@@ -61,7 +61,7 @@
       "13.3 MB standby / 13.5 MB active physical footprint and 0.0% standby / 0.1% active CPU",
       "Automatic -12 dB near-field MacBook speaker compensation and macOS mic gain compensation",
       "Zero-overhead rolling LAeq acoustic average across 30s, 1m, and 5m windows (default in menu bar, toggleable Bar: Avg/Live)",
-      "Dynamic Auto Volume (Auto-Lower + Gentle Restore) smoothly ducks loud speakers and restores up to your pre-ducked ceiling with zero extra timers or RAM/CPU overhead",
+      "Dynamic Auto Volume (Bidirectional Auto-Leveler) smoothly lowers loud speakers and boosts quiet playing audio with an acoustic Silence Guard and zero extra timers or RAM/CPU overhead",
       "Event-driven Auto (Playing) mode tears down mic when silent or on headphones (Bluetooth-safe)",
       "Pulsing red menu bar alert and non-activating floating HUD warning banner with 1-click Lower Volume (-15%) and Snooze 15m",
       "Quick presets (Night 55 dB, Apt 65 dB, Day 75 dB), 35-90 dB custom slider, and automatic Night Quiet Hours",
@@ -617,21 +617,21 @@
       <header class="hero">
         <img class="hero-icon" src="icon.png" alt="QuietBar macOS Icon" width="96" height="96" />
         <div>
-          <span class="pill-tag"><span class="dot"></span> v1.1.0 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
+          <span class="pill-tag"><span class="dot"></span> v1.1.1 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
         </div>
         <h1>Know when your Mac gets<br/>too loud for neighbors.</h1>
         <p class="subtitle">
-          Measures real IEC 61672-1 A-weighted room loudness (dBA) and rolling <code>LAeq</code> average in your macOS menu bar — then smoothly lowers speaker volume automatically with <strong>Auto Volume</strong> or warns you via a 1-click <strong>Lower Volume</strong> HUD.
+          Measures real IEC 61672-1 A-weighted room loudness (dBA) and rolling <code>LAeq</code> average in your macOS menu bar — then dynamically levels speaker volume up or down with <strong>Auto Volume</strong> or warns you via a 1-click <strong>Lower Volume</strong> HUD.
         </p>
         <div class="cta-row">
-          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.0-universal.dmg">
+          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.1-universal.dmg">
             ↓ Download QuietBar.dmg
           </a>
           <a id="source-btn" class="btn btn-secondary" href="https://github.com/mustafasahin0/QuietBar" target="_blank" rel="noopener">
             View Source
           </a>
         </div>
-        <p class="meta-note">v1.1.0 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
+        <p class="meta-note">v1.1.1 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
       </header>
 
       <!-- Live Interactive Simulator -->
@@ -780,7 +780,7 @@
         </div>
         <div class="feat">
           <h3>Dynamic Auto Volume · Zero Extra Overhead</h3>
-          <p>Optional <strong>Auto Volume</strong> (<code>V</code> shortcut) smoothly ducks loud speakers and gently restores back up to your starting level when quiet — using a 48-byte pure-C state machine + event-driven HAL volume listener.</p>
+          <p>Optional <strong>Auto Volume</strong> (<code>V</code> shortcut) smoothly lowers loud speakers and boosts quiet playing audio into your comfort zone (with an acoustic Silence Guard) — powered by a pure-C leveler + event-driven HAL volume listener.</p>
         </div>
         <div class="feat">
           <h3>0.0% Standby CPU &amp; Bluetooth-Safe</h3>
@@ -868,8 +868,9 @@ cd QuietBar && make install</pre>
       let limitDB = 65;
       let autoVolOn = false;
       let volPct = 45;
-      let ceilingPct = 45;
+      let baseVolPct = 45;
       let ducking = false;
+      let boosting = false;
       let quietSec = 0;
       let nightOn = true;
       let loginOn = true;
@@ -908,8 +909,8 @@ cd QuietBar && make install</pre>
         popAvgBtn.textContent = `Avg ${wins[winIdx]} · ${rAvg} dB`;
         popBarBtn.textContent = barShowsAvg ? 'Bar: Avg' : 'Bar: Live';
         popBarBtn.classList.toggle('sel', barShowsAvg);
-        popAutoVolSw.className = autoVolOn ? (ducking ? 'qb-switch on duck' : 'qb-switch on') : 'qb-switch';
-        popAutoVolStat.textContent = (autoVolOn && ducking) ? `↓ ${volPct}% / ${ceilingPct}%` : '';
+        popAutoVolSw.className = autoVolOn ? ((ducking || boosting) ? 'qb-switch on duck' : 'qb-switch on') : 'qb-switch';
+        popAutoVolStat.textContent = (autoVolOn && ducking) ? `↓ ${volPct}%` : ((autoVolOn && boosting) ? `↑ ${volPct}%` : '');
         popFootVol.textContent = `1m Room Est · Vol ${volPct}%`;
 
         const fillPct = Math.max(4, Math.min(100, ((liveDB - 30) / 60) * 100));
@@ -935,12 +936,12 @@ cd QuietBar && make install</pre>
           hudTitle.textContent = `Too Loud · ${rLive} dB`;
           hudSub.textContent = `Above ${limitDB} dB limit · ${wins[winIdx]} avg ${rAvg} dB`;
           hudBanner.classList.remove('hidden');
-        } else if (autoVolOn && ducking) {
+        } else if (autoVolOn && (ducking || boosting)) {
           const elev = liveDB >= limitDB - 5;
           barBtn.className = elev ? 'menubar-db elevated' : 'menubar-db';
           barHair.style.opacity = '1';
           barHairFill.style.background = elev ? 'var(--amber)' : 'rgba(255,255,255,0.74)';
-          popBadge.textContent = `Auto ↓ ${volPct}%`;
+          popBadge.textContent = ducking ? `Auto ↓ ${volPct}%` : `Auto ↑ ${volPct}%`;
           popBadge.className = 'qb-badge auto';
           hudBanner.classList.add('hidden');
         } else {
@@ -957,8 +958,8 @@ cd QuietBar && make install</pre>
       setInterval(() => {
         if (standby) return;
         const jitter = (Math.random() - 0.5) * 2.2;
-        const duckDeltaDB = ducking ? (ceilingPct - volPct) * 0.55 : 0;
-        liveDB = Math.max(30, Math.min(90, targetDB - duckDeltaDB + jitter));
+        const volDeltaDB = autoVolOn ? (volPct - baseVolPct) * 0.55 : 0;
+        liveDB = Math.max(30, Math.min(90, targetDB + volDeltaDB + jitter));
         // Logarithmic LAeq exponential smoothing approximation for interactive preview
         const alpha = winIdx === 0 ? 0.14 : (winIdx === 1 ? 0.08 : 0.03);
         const eAvg = Math.pow(10, (avgDB - 60) / 10);
@@ -969,26 +970,26 @@ cd QuietBar && make install</pre>
           if (autoVolOn && volPct > 5) {
             warning = false;
             if (liveDB >= limitDB) {
-              quietSec = 0;
+              quietSec = 0; boosting = false;
               overSec += 0.5;
               if (overSec >= 1.0) {
-                if (!ducking) ceilingPct = volPct;
                 ducking = true;
-                const step = Math.min(12, Math.max(3, Math.round((liveDB - (limitDB - 1)) * 1.4)));
+                const step = Math.min(14, Math.max(4, Math.round((liveDB - (limitDB - 2)) * 1.6)));
                 volPct = Math.max(5, volPct - step);
                 overSec = 0;
               }
             } else {
               overSec = Math.max(0, overSec - 0.5);
-              if (ducking && liveDB <= limitDB - 6) {
+              if (liveDB <= limitDB - 8 && volPct < 80) {
                 quietSec += 0.5;
-                if (quietSec >= 3.0) {
-                  volPct = Math.min(ceilingPct, volPct + 3);
-                  if (volPct >= ceilingPct) { ducking = false; quietSec = 0; }
-                  else quietSec = 1.5;
+                if (quietSec >= 2.0) {
+                  ducking = false; boosting = true;
+                  volPct = Math.min(80, volPct + 4);
+                  quietSec = 1.0;
                 }
               } else {
-                quietSec = 0;
+                quietSec = 0; boosting = false;
+                if (liveDB <= limitDB - 2 && liveDB > limitDB - 8) ducking = false;
               }
             }
           } else {
@@ -1052,8 +1053,8 @@ cd QuietBar && make install</pre>
 
       popAutoVol.addEventListener('click', () => {
         autoVolOn = !autoVolOn;
-        if (!autoVolOn) { ducking = false; quietSec = 0; }
-        else { ceilingPct = volPct; warning = false; overSec = 0; }
+        if (!autoVolOn) { ducking = false; boosting = false; quietSec = 0; }
+        else { baseVolPct = volPct; warning = false; overSec = 0; quietSec = 0; }
         render();
       });
 

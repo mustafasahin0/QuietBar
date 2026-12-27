@@ -107,7 +107,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
     }
 }
 
-static void qb_banner_draw_text(CGContextRef ctx, const char *utf8, CGFloat x, CGFloat y, CTFontRef font, CGColorRef color) {
+static void qb_banner_draw_str(CGContextRef ctx, const char *utf8, NSRect r, BOOL centered, CTFontRef font, CGColorRef color) {
     if (!utf8 || !utf8[0] || !ctx) return;
     CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
     if (!str) return;
@@ -118,29 +118,13 @@ static void qb_banner_draw_text(CGContextRef ctx, const char *utf8, CGFloat x, C
                                                &kCFTypeDictionaryValueCallBacks);
     CFAttributedStringRef astr = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
     CTLineRef line = CTLineCreateWithAttributedString(astr);
-    CGContextSetTextPosition(ctx, x, y);
-    CTLineDraw(line, ctx);
-    CFRelease(line);
-    CFRelease(astr);
-    CFRelease(attrs);
-    CFRelease(str);
-}
-
-static void qb_banner_draw_centered(CGContextRef ctx, const char *utf8, NSRect rect, CTFontRef font, CGColorRef color) {
-    if (!utf8 || !utf8[0] || !ctx) return;
-    CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
-    if (!str) return;
-    const void *keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-    const void *vals[2] = { font, color };
-    CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, vals, 2,
-                                               &kCFTypeDictionaryKeyCallBacks,
-                                               &kCFTypeDictionaryValueCallBacks);
-    CFAttributedStringRef astr = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
-    CTLineRef line = CTLineCreateWithAttributedString(astr);
-    CGFloat w = (CGFloat)CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-    CGFloat capH = CTFontGetCapHeight(font);
-    CGFloat x = rect.origin.x + floor((rect.size.width - w) * 0.5);
-    CGFloat y = rect.origin.y + floor((rect.size.height - capH) * 0.5) + 0.5;
+    CGFloat x = r.origin.x, y = r.origin.y;
+    if (centered) {
+        CGFloat w = (CGFloat)CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        CGFloat capH = CTFontGetCapHeight(font);
+        x += floor((r.size.width - w) * 0.5);
+        y += floor((r.size.height - capH) * 0.5) + 0.5;
+    }
     CGContextSetTextPosition(ctx, x, y);
     CTLineDraw(line, ctx);
     CFRelease(line);
@@ -225,30 +209,21 @@ static void qb_banner_draw_centered(CGContextRef ctx, const char *utf8, NSRect r
 
     // Title
     char titleBuf[48];
-    if (_testPreview) {
-        snprintf(titleBuf, sizeof(titleBuf), "Too Loud (Preview) \xC2\xB7 %d dB", _currentDBA);
-    } else {
-        snprintf(titleBuf, sizeof(titleBuf), "Too Loud \xC2\xB7 %d dB", _currentDBA);
-    }
-    qb_banner_draw_text(ctx, titleBuf, 72.0, 62.0, ctTitle, fg);
+    snprintf(titleBuf, sizeof(titleBuf), "Too Loud%s \xC2\xB7 %d dB", _testPreview ? " (Preview)" : "", _currentDBA);
+    qb_banner_draw_str(ctx, titleBuf, NSMakeRect(72.0, 62.0, 0, 0), NO, ctTitle, fg);
 
     // Subtitle
     char subBuf[80];
     int secs = _sustainedSec > 0 ? _sustainedSec : 3;
+    const char *nt = _isNightLimit ? " Night" : "";
     if (_hasAvg) {
         char winLbl[8];
         qb_format_avg_window(_avgWindowSec, winLbl);
-        if (_isNightLimit) {
-            snprintf(subBuf, sizeof(subBuf), "Above %d dB Night limit \xC2\xB7 %s avg %d dB", _limitDB, winLbl, _avgDBA);
-        } else {
-            snprintf(subBuf, sizeof(subBuf), "Above %d dB limit \xC2\xB7 %s avg %d dB", _limitDB, winLbl, _avgDBA);
-        }
-    } else if (_isNightLimit) {
-        snprintf(subBuf, sizeof(subBuf), "Above %d dB Night limit \xC2\xB7 %ds sustained", _limitDB, secs);
+        snprintf(subBuf, sizeof(subBuf), "Above %d dB%s limit \xC2\xB7 %s avg %d dB", _limitDB, nt, winLbl, _avgDBA);
     } else {
-        snprintf(subBuf, sizeof(subBuf), "Above %d dB limit \xC2\xB7 %ds sustained", _limitDB, secs);
+        snprintf(subBuf, sizeof(subBuf), "Above %d dB%s limit \xC2\xB7 %ds sustained", _limitDB, nt, secs);
     }
-    qb_banner_draw_text(ctx, subBuf, 72.0, 44.0, ctSub, secFG);
+    qb_banner_draw_str(ctx, subBuf, NSMakeRect(72.0, 44.0, 0, 0), NO, ctSub, secFG);
 
     // Lower Volume pill button
     if (_canControlVolume) {
@@ -273,7 +248,7 @@ static void qb_banner_draw_centered(CGContextRef ctx, const char *utf8, NSRect r
         } else {
             strlcpy(lowerLbl, "Lower Volume", sizeof(lowerLbl));
         }
-        qb_banner_draw_centered(ctx, lowerLbl, kBannerLowerRect, ctBtn, white);
+        qb_banner_draw_str(ctx, lowerLbl, kBannerLowerRect, YES, ctBtn, white);
     }
 
     // Snooze 15m pill button
@@ -284,7 +259,7 @@ static void qb_banner_draw_centered(CGContextRef ctx, const char *utf8, NSRect r
     CGContextAddPath(ctx, sp);
     CGContextFillPath(ctx);
     CGPathRelease(sp);
-    qb_banner_draw_centered(ctx, "Snooze 15m", snoozeRect, ctBtn, (_hoveredHit == kQBBannerHitSnooze ? fg : secFG));
+    qb_banner_draw_str(ctx, "Snooze 15m", snoozeRect, YES, ctBtn, (_hoveredHit == kQBBannerHitSnooze ? fg : secFG));
 
     // Dismiss 'x' button top-right
     if (_hoveredHit == kQBBannerHitDismiss) {

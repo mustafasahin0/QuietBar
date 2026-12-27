@@ -89,7 +89,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         _snap.menuBarShowsAvg = true;
         _snap.quietStartHour = kQBDefaultQuietStartHr;
         _snap.quietEndHour = kQBDefaultQuietEndHr;
-        strlcpy(_snap.versionText, "v1.1.0", sizeof(_snap.versionText));
+        strlcpy(_snap.versionText, "v1.1.1", sizeof(_snap.versionText));
     }
     return self;
 }
@@ -140,9 +140,11 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                  snap->canControlVolume == _snap.canControlVolume &&
                  snap->autoVolumeEnabled == _snap.autoVolumeEnabled &&
                  snap->autoVolumeDucking == _snap.autoVolumeDucking &&
+                 snap->autoVolumeBoosting == _snap.autoVolumeBoosting &&
                  snap->autoVolumeAtFloor == _snap.autoVolumeAtFloor &&
+                 snap->autoVolumeAtCeiling == _snap.autoVolumeAtCeiling &&
+                 snap->autoVolumeSilenceStalled == _snap.autoVolumeSilenceStalled &&
                  snap->autoVolumeManualPaused == _snap.autoVolumeManualPaused &&
-                 snap->autoVolumeCeilingPercent == _snap.autoVolumeCeilingPercent &&
                  snap->nearFieldCompActive == _snap.nearFieldCompActive &&
                  snap->launchAtLoginEnabled == _snap.launchAtLoginEnabled &&
                  snap->launchAtLoginAvailable == _snap.launchAtLoginAvailable &&
@@ -184,50 +186,50 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 // Pure C CoreText & Vector Drawing Helpers (zero ObjC dispatch / metadata bloat)
 // -----------------------------------------------------------------------------
 
-static CGFloat qb_measure_text(const char *utf8, CTFontRef font) {
-    if (!utf8 || !utf8[0]) return 0.0;
+static CTLineRef qb_create_line(const char *utf8, CTFontRef font, CGColorRef color) {
+    if (!utf8 || !utf8[0]) return NULL;
     CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
-    if (!str) return 0.0;
-    const void *keys[1] = { kCTFontAttributeName };
-    const void *vals[1] = { font };
-    CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, vals, 1,
+    if (!str) return NULL;
+    const void *keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
+    const void *vals[2] = { font, color };
+    CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, vals, color ? 2 : 1,
                                                &kCFTypeDictionaryKeyCallBacks,
                                                &kCFTypeDictionaryValueCallBacks);
     CFAttributedStringRef astr = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
     CTLineRef line = CTLineCreateWithAttributedString(astr);
-    CGFloat w = (CGFloat)CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-    CFRelease(line);
     CFRelease(astr);
     CFRelease(attrs);
     CFRelease(str);
+    return line;
+}
+
+static CGFloat qb_measure_text(const char *utf8, CTFontRef font) {
+    CTLineRef line = qb_create_line(utf8, font, NULL);
+    if (!line) return 0.0;
+    CGFloat w = (CGFloat)CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+    CFRelease(line);
     return w;
 }
 
 static void qb_draw_text(CGContextRef ctx, const char *utf8, CGFloat x, CGFloat y, CTFontRef font, CGColorRef color) {
-    if (!utf8 || !utf8[0] || !ctx) return;
-    CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
-    if (!str) return;
-    const void *keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-    const void *vals[2] = { font, color };
-    CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, vals, 2,
-                                               &kCFTypeDictionaryKeyCallBacks,
-                                               &kCFTypeDictionaryValueCallBacks);
-    CFAttributedStringRef astr = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
-    CTLineRef line = CTLineCreateWithAttributedString(astr);
+    if (!ctx) return;
+    CTLineRef line = qb_create_line(utf8, font, color);
+    if (!line) return;
     CGContextSetTextPosition(ctx, x, y);
     CTLineDraw(line, ctx);
     CFRelease(line);
-    CFRelease(astr);
-    CFRelease(attrs);
-    CFRelease(str);
 }
 
 static void qb_draw_centered(CGContextRef ctx, const char *utf8, NSRect rect, CTFontRef font, CGColorRef color) {
-    CGFloat w = qb_measure_text(utf8, font);
+    if (!ctx) return;
+    CTLineRef line = qb_create_line(utf8, font, color);
+    if (!line) return;
+    CGFloat w = (CGFloat)CTLineGetTypographicBounds(line, NULL, NULL, NULL);
     CGFloat capH = CTFontGetCapHeight(font);
-    CGFloat x = rect.origin.x + floor((rect.size.width - w) * 0.5);
-    CGFloat y = rect.origin.y + floor((rect.size.height - capH) * 0.5) + 0.5;
-    qb_draw_text(ctx, utf8, x, y, font, color);
+    CGContextSetTextPosition(ctx, rect.origin.x + floor((rect.size.width - w) * 0.5),
+                             rect.origin.y + floor((rect.size.height - capH) * 0.5) + 0.5);
+    CTLineDraw(line, ctx);
+    CFRelease(line);
 }
 
 static void qb_fill_rrect(CGContextRef ctx, NSRect r, CGFloat rad) {
@@ -474,8 +476,9 @@ static void qb_draw_quit(CGContextRef ctx, CGPoint c, CGColorRef color) {
         } else {
             strlcpy(statusBuf, "Standby", sizeof(statusBuf));
         }
-    } else if (_snap.autoVolumeEnabled && _snap.autoVolumeDucking && _snap.outputVolumePercent >= 0) {
-        snprintf(statusBuf, sizeof(statusBuf), "Auto \xE2\x86\x93 %d%%", _snap.outputVolumePercent);
+    } else if (_snap.autoVolumeEnabled && (_snap.autoVolumeDucking || _snap.autoVolumeBoosting) && _snap.outputVolumePercent >= 0) {
+        snprintf(statusBuf, sizeof(statusBuf), _snap.autoVolumeDucking ? "Auto \xE2\x86\x93 %d%%" : "Auto \xE2\x86\x91 %d%%",
+                 _snap.outputVolumePercent);
         badgeTint = blueCG;
         badgeAlpha = 0.22;
     } else if (_snap.monitorState == QBMonitorStateElevated) {
@@ -680,11 +683,12 @@ static void qb_draw_quit(CGContextRef ctx, CGPoint c, CGColorRef color) {
                          selected ? ctBold : ctPill, selected ? activeAccent : (hovered ? fg : secFG));
     }
 
-    // 5b. Dedicated Auto Volume Toggle Row (Auto-Lower + Gentle Restore)
+    // 5b. Dedicated Auto Volume Toggle Row (Bidirectional Auto-Leveler)
     {
         BOOL avOn = _snap.autoVolumeEnabled;
+        BOOL avActive = avOn && (_snap.autoVolumeDucking || _snap.autoVolumeBoosting);
         BOOL avHov = (_hoveredHit == kQBHitAutoVol);
-        if (avOn && _snap.autoVolumeDucking) {
+        if (avActive) {
             qb_fill_alpha_rrect(ctx, blueCG, isDark ? 0.20 : 0.13, kAutoVolRect, 6.5);
         } else {
             qb_fill_pill_bg(ctx, isDark, avHov, kAutoVolRect, 6.5);
@@ -715,11 +719,20 @@ static void qb_draw_quit(CGContextRef ctx, CGPoint c, CGColorRef color) {
                 strlcpy(avStatus, "Paused", sizeof(avStatus));
                 avCol = amberCG;
                 avFont = ctPill;
-            } else if (_snap.autoVolumeDucking && _snap.outputVolumePercent >= 0 && _snap.autoVolumeCeilingPercent > 0) {
-                snprintf(avStatus, sizeof(avStatus), "\xE2\x86\x93 %d%% / %d%%",
-                         _snap.outputVolumePercent, _snap.autoVolumeCeilingPercent);
+            } else if (_snap.autoVolumeDucking && _snap.outputVolumePercent >= 0) {
+                snprintf(avStatus, sizeof(avStatus), "\xE2\x86\x93 %d%%", _snap.outputVolumePercent);
                 avCol = blueCG;
                 avFont = ctBold;
+            } else if (_snap.autoVolumeBoosting && _snap.outputVolumePercent >= 0) {
+                snprintf(avStatus, sizeof(avStatus), "\xE2\x86\x91 %d%%", _snap.outputVolumePercent);
+                avCol = blueCG;
+                avFont = ctBold;
+            } else if (_snap.autoVolumeSilenceStalled) {
+                strlcpy(avStatus, "Silent", sizeof(avStatus));
+                avCol = mutedFG;
+            } else if (_snap.autoVolumeAtCeiling) {
+                strlcpy(avStatus, "Max 80%", sizeof(avStatus));
+                avCol = mutedFG;
             }
             if (avStatus[0]) {
                 CGFloat swTextW = qb_measure_text(avStatus, avFont);
@@ -729,7 +742,7 @@ static void qb_draw_quit(CGContextRef ctx, CGPoint c, CGColorRef color) {
             }
         }
 
-        qb_draw_switch(ctx, swRect, avOn, YES, _snap.autoVolumeDucking ? blueCG : greenCG, whiteCG, isDark);
+        qb_draw_switch(ctx, swRect, avOn, YES, avActive ? blueCG : greenCG, whiteCG, isDark);
     }
 
     // 6. Monitor Mode Segmented Pill (Auto vs Always On)
@@ -841,18 +854,25 @@ static void qb_draw_quit(CGContextRef ctx, CGPoint c, CGColorRef color) {
         strlcpy(hintBuf, "Override Night for tonight", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitAutoVol) {
         if (!_snap.autoVolumeEnabled) {
-            strlcpy(hintBuf, "Auto-lower loud audio & restore", sizeof(hintBuf));
+            strlcpy(hintBuf, "Auto-level quiet & loud speakers", sizeof(hintBuf));
         } else if (!_snap.canControlVolume) {
             strlcpy(hintBuf, "No output volume control", sizeof(hintBuf));
         } else if (_snap.autoVolumeManualPaused) {
-            strlcpy(hintBuf, "Paused after manual volume raise", sizeof(hintBuf));
+            strlcpy(hintBuf, "Paused after manual volume change", sizeof(hintBuf));
         } else if (_snap.autoVolumeAtFloor) {
             strlcpy(hintBuf, "At 5% floor \xC2\xB7 banner fallback", sizeof(hintBuf));
-        } else if (_snap.autoVolumeDucking && _snap.outputVolumePercent >= 0 && _snap.autoVolumeCeilingPercent > 0) {
-            snprintf(hintBuf, sizeof(hintBuf), "Ducked %d%% \xC2\xB7 restores to %d%%",
-                     _snap.outputVolumePercent, _snap.autoVolumeCeilingPercent);
+        } else if (_snap.autoVolumeDucking && _snap.outputVolumePercent >= 0) {
+            snprintf(hintBuf, sizeof(hintBuf), "Lowering loud audio (%d%%)", _snap.outputVolumePercent);
+        } else if (_snap.autoVolumeBoosting && _snap.outputVolumePercent >= 0) {
+            snprintf(hintBuf, sizeof(hintBuf), "Boosting quiet audio (%d%%)", _snap.outputVolumePercent);
+        } else if (_snap.autoVolumeSilenceStalled) {
+            strlcpy(hintBuf, "Waiting for audio (silent stream)", sizeof(hintBuf));
+        } else if (_snap.autoVolumeAtCeiling) {
+            strlcpy(hintBuf, "At max auto boost (80%)", sizeof(hintBuf));
         } else {
-            snprintf(hintBuf, sizeof(hintBuf), "Auto-lowering above %d dB", _snap.activeThresholdDB);
+            int low = _snap.activeThresholdDB - (int)kQBAutoVolBoostOffsetDB;
+            if (low < 25) low = 25;
+            snprintf(hintBuf, sizeof(hintBuf), "Leveling around %d\xE2\x80\x93%d dB", low, _snap.activeThresholdDB);
         }
     } else if (_hoveredHit == kQBHitModeAuto) {
         strlcpy(hintBuf, "0% CPU standby when silent/headphones", sizeof(hintBuf));

@@ -29,9 +29,11 @@ typedef struct {
     bool canControlVolume;
     bool autoVolumeEnabled;
     bool autoVolumeDucking;
+    bool autoVolumeBoosting;
     bool autoVolumeAtFloor;
+    bool autoVolumeAtCeiling;
+    bool autoVolumeSilenceStalled;
     bool autoVolumeManualPaused;
-    int autoVolumeCeilingPercent;
     bool nearFieldCompActive;
     bool launchAtLoginEnabled;
     bool launchAtLoginAvailable;

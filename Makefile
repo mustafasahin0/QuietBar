@@ -1,4 +1,4 @@
-VERSION := 1.1.0
+VERSION := 1.1.1
 APP := QuietBar.app
 BIN := $(APP)/Contents/MacOS/QuietBar
 PLIST := $(APP)/Contents/Info.plist

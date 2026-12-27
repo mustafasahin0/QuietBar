@@ -2,6 +2,16 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.1.1] - 2026-12-26
+
+### Improved & Fixed
+- **Full Bidirectional Auto-Leveler (Boost Quiet + Lower Loud)**: Enabling **Auto Volume** when playing audio is already quiet now smoothly raises macOS speaker volume (`+3%` to `+6%` every `1.5s` after `2.5s` sustained quiet `≥ 8 dB` below your active limit, up to an `80%` safety cap) to keep loudness steady in a comfortable target band (`[limit − 8 dB, limit)`), while still smoothly stepping down loud audio (`-4%` to `-14%` every `0.9s`, `5%` floor).
+- **Acoustic Silence Guard**: Verifies real room loudness gain (`≥ 0.8 dB`) during boosts so silent/muted video tabs or dead air stall safely (`Silent`) instead of cranking speaker volume up.
+- **Fixed F12 Manual Volume Up pause bug**: Turning speaker volume up from normal listening (`!isDucking`) no longer pauses Auto Volume for 10 seconds — loud audio is caught immediately, while overriding an active duck briefly yields (`5s`) and manual Volume Down pauses boosting (`8s`).
+- **Live Bidirectional Indicators**: Popover header & row show `Auto ↑ XX%` when boosting, `Auto ↓ XX%` when lowering, `Silent` when stalled on dead air, and `Max 80%` at the auto-boost ceiling — still with zero extra timers, zero heap allocations, and `0.0%` standby CPU.
+
+**Assets**: `QuietBar-1.1.1-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.1.0] - 2026-12-26
 
 ### Added
