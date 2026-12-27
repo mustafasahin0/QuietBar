@@ -6,7 +6,7 @@
 
 <p align="center">
   A free, open-source, ultra-lightweight native macOS menu bar room noise &amp; loudness guard (dBA).<br/>
-  Pure Objective-C + C · 13.5 MB physical footprint · 0.0% standby / 0.1% active CPU · 334 KB Universal Binary · Zero dependencies.
+  Pure Objective-C + C · 13.5 MB physical footprint · 0.0% standby / 0.1% active CPU · 302 KB Universal Binary · Zero dependencies.
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@ Listening to a quiet podcast makes you turn up your speakers — then a loud tra
 | :--- | :---: | :---: |
 | **Physical Memory (`footprint`)** | **13.5 MB** (`~0.1%` RAM) | 60 – 250+ MB |
 | **CPU (Standby / Active Mic)** | **0.0% / 0.1%** | 2% – 8%+ |
-| **Universal Binary Size** | **334 KB** (`arm64` + `x86_64`) | 5 – 150 MB |
+| **Universal Binary Size** | **302 KB** (`arm64` + `x86_64`) | 5 – 150 MB |
 | **Third-Party Dependencies** | **0** | Many |
 | **Dock Icon / Cloud Audio** | **None** (`LSUIElement`, 100% local) | Often present |
 
