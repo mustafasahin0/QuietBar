@@ -38,27 +38,28 @@ static const double kQBSustainedTriggerSec     = 3.0;   // Sustained seconds abo
 static const double kQBClearHoldSec            = 3.0;   // Sustained quiet seconds before auto-clearing warning
 static const double kQBClearHysteresisDB       = 4.0;   // Drop below (limit - 4 dB) to auto-clear warning
 
-// Dynamic Auto Volume controller bounds & dynamics (Bidirectional Auto-Leveler)
-static const float  kQBAutoVolFloorScalar         = 0.05f;  // Never mute below 5% unless already lower
-static const float  kQBAutoVolMaxAutoScalar       = 0.80f;  // Max automatic boost ceiling (80%)
-static const float  kQBAutoVolMinDownStep         = 0.05f;  // 5% minimum downward step
-static const float  kQBAutoVolMaxDownStep         = 0.18f;  // 18% maximum single downward step
-static const float  kQBAutoVolDownGainPerDB       = 0.020f; // Proportional scalar drop per dB excess
-static const double kQBAutoVolTargetMarginDB      = 2.0;    // Aim 2 dB below limit when stepping down
-static const double kQBAutoVolAttackHoldSec       = 0.45;   // Sustained time above limit before ducking (>= 2 ticks)
-static const double kQBAutoVolDownCooldownSec     = 0.48;   // Acoustic settling time between downward steps (~0.5s)
-static const float  kQBAutoVolMinUpStep           = 0.04f;  // 4% minimum upward boost step
-static const float  kQBAutoVolMaxUpStep           = 0.08f;  // 8% maximum upward boost step
-static const float  kQBAutoVolUpGainPerDB         = 0.007f; // Proportional scalar boost per dB deficit
-static const double kQBAutoVolBoostOffsetDB       = 8.0;    // Boost when controlDBA <= (limit - 8 dB)
-static const double kQBAutoVolBoostFastMarginDB   = 3.0;    // Fast dBA must also be <= (limit - 3 dB)
-static const double kQBAutoVolBoostHoldSec        = 0.95;   // Sustained quiet time before boosting begins (~1.0s)
-static const double kQBAutoVolUpCooldownSec       = 0.95;   // Settling time between upward boost steps (~1.0s)
-static const double kQBAutoVolResponseMinDB       = 0.8;    // Min room dB rise confirming live audio on boost
-static const double kQBAutoVolSilenceResumeDB     = 2.5;    // Fast dB rise above stall floor to resume boost
-static const double kQBAutoVolManualLowerPauseSec = 4.0;    // Brief pause if user raises during active duck
-static const double kQBAutoVolManualBoostPauseSec = 6.0;    // Pause boosting after user manually lowers volume
-static const float  kQBAutoVolExternalDeltaEps    = 0.012f; // Detect manual OS volume changes (>1.2%)
+// Dynamic Auto Volume controller bounds & dynamics (Eager-Lower / Careful-Boost Leveler)
+static const float  kQBAutoVolFloorScalar          = 0.05f;  // Never mute below 5% unless already lower
+static const float  kQBAutoVolMaxAutoScalar        = 0.80f;  // Max automatic boost ceiling (80%)
+static const float  kQBAutoVolMinDownStep          = 0.06f;  // 6% decisive minimum downward cut
+static const float  kQBAutoVolMaxDownStep          = 0.22f;  // 22% maximum single downward cut on blasts
+static const float  kQBAutoVolDownGainPerDB        = 0.026f; // Eager proportional scalar drop per dB excess
+static const double kQBAutoVolTargetMarginDB       = 3.0;    // Aim 3 dB below limit for clean clearance
+static const double kQBAutoVolAttackHoldSec        = 0.24;   // Fast attack (1 tick active / 2-tick clap guard)
+static const double kQBAutoVolDownCooldownSec      = 0.35;   // Fast acoustic settling between downward cuts
+static const double kQBAutoVolPostDuckBoostWaitSec = 4.0;    // Calm wait after ducking before any boost
+static const float  kQBAutoVolMinUpStep            = 0.02f;  // 2% gentle minimum upward nudge
+static const float  kQBAutoVolMaxUpStep            = 0.04f;  // 4% gentle maximum upward nudge
+static const float  kQBAutoVolUpGainPerDB          = 0.003f; // Careful proportional boost per dB deficit
+static const double kQBAutoVolBoostOffsetDB        = 9.0;    // Boost only when slowDBA <= (limit - 9 dB)
+static const double kQBAutoVolBoostFastMarginDB    = 4.0;    // Fast peaks must also stay <= (limit - 4 dB)
+static const double kQBAutoVolBoostHoldSec         = 3.0;    // Sustained quiet time before careful boosting
+static const double kQBAutoVolUpCooldownSec        = 2.0;    // Slow settling between upward nudges
+static const double kQBAutoVolResponseMinDB        = 0.7;    // Min cumulative room dB rise confirming live audio
+static const double kQBAutoVolSilenceResumeDB      = 2.5;    // Fast dB rise above stall floor to resume boost
+static const double kQBAutoVolManualLowerPauseSec  = 4.0;    // Brief pause if user raises during active duck
+static const double kQBAutoVolManualBoostPauseSec  = 10.0;   // Respect manual volume-down longer before boost
+static const float  kQBAutoVolExternalDeltaEps     = 0.012f; // Detect manual OS volume changes (>1.2%)
 
 typedef enum {
     QBMonitorStateStandby          = 0,
@@ -142,7 +143,8 @@ typedef struct {
     double  stallBaselineDBA;
     double  overHoldSec;
     double  quietHoldSec;
-    double  nextAdjustMonotonic;
+    double  nextLowerMonotonic;
+    double  nextBoostMonotonic;
     double  manualLowerPauseUntil;
     double  manualBoostPauseUntil;
 } QBAutoVolumeController;

@@ -2,6 +2,16 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.1.3] - 2026-12-26
+
+### Improved
+- **Asymmetric Auto Volume (Eager Lower, Careful Raise)**:
+  - **Faster over-limit protection**: Switches over-target detection to `max(fastDBA, slowDBA)` with a `0.24s` attack hold (reacting on the first tick once active audio crosses your limit, while keeping a 2-tick clap guard when room `slowDBA` is `> 6 dB` below target), decisive `-6%` to `-22%` proportional cuts aiming `3 dB` below limit, a `0.35s` settling cadence, and independent lower/boost cooldowns so a recent boost never delays an immediate downward cut.
+  - **Calmer, more careful boosting**: Switches upward boost detection to 1-second IEC `slowDBA` (ignoring brief dialogue/song dips) inside a `[limit − 9 dB, limit)` comfort band with `4 dB` fast-peak headroom, waiting `3.0s` of sustained quiet before nudging gently by `+2%` to `+4%` every `2.0s`.
+  - **Anti-pumping & manual-down respect**: Adds a `4.0s` post-duck calm wait before any upward boost can start and extends manual Volume Down pause to `10s` — with zero extra CPU, timers, or memory overhead.
+
+**Assets**: `QuietBar-1.1.3-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.1.2] - 2026-12-26
 
 ### Improved

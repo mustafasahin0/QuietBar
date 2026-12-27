@@ -31,9 +31,9 @@
     "alternateName": "QuietBar for macOS Menu Bar",
     "description": "Free, MIT open-source native macOS menu bar room noise and loudness guard (dBA) engineered in pure Objective-C + C with direct CoreAudio HAL capture, 13.5 MB physical footprint, 0.0% standby / 0.1% active CPU, IEC 61672-1 A-weighting, and rolling LAeq averaging.",
     "url": "https://mustafasahin0.github.io/QuietBar/",
-    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.2-universal.dmg",
+    "downloadUrl": "https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.3-universal.dmg",
     "codeRepository": "https://github.com/mustafasahin0/QuietBar",
-    "softwareVersion": "1.1.2",
+    "softwareVersion": "1.1.3",
     "operatingSystem": "macOS 13.0 or later (Apple Silicon & Intel)",
     "applicationCategory": "UtilitiesApplication",
     "applicationSubCategory": "Sound Level Meter & Loudness Guard",
@@ -617,21 +617,21 @@
       <header class="hero">
         <img class="hero-icon" src="icon.png" alt="QuietBar macOS Icon" width="96" height="96" />
         <div>
-          <span class="pill-tag"><span class="dot"></span> v1.1.2 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
+          <span class="pill-tag"><span class="dot"></span> v1.1.3 · Native Objective-C + C · macOS 13+ Universal · MIT Open Source</span>
         </div>
         <h1>Know when your Mac gets<br/>too loud for neighbors.</h1>
         <p class="subtitle">
           Measures real IEC 61672-1 A-weighted room loudness (dBA) and rolling <code>LAeq</code> average in your macOS menu bar — then dynamically levels speaker volume up or down with <strong>Auto Volume</strong> or warns you via a 1-click <strong>Lower Volume</strong> HUD.
         </p>
         <div class="cta-row">
-          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.2-universal.dmg">
+          <a id="download-btn" class="btn btn-primary" href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.3-universal.dmg">
             ↓ Download QuietBar.dmg
           </a>
           <a id="source-btn" class="btn btn-secondary" href="https://github.com/mustafasahin0/QuietBar" target="_blank" rel="noopener">
             View Source
           </a>
         </div>
-        <p class="meta-note">v1.1.2 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
+        <p class="meta-note">v1.1.3 · Universal (Apple Silicon &amp; Intel) · 1.6 MB DMG · Homebrew Cask · 100% Local &amp; Private</p>
       </header>
 
       <!-- Live Interactive Simulator -->
@@ -972,24 +972,24 @@ cd QuietBar && make install</pre>
             if (liveDB >= limitDB) {
               quietSec = 0; boosting = false;
               overSec += 0.5;
-              if (overSec >= 1.0) {
+              if (overSec >= 0.5) {
                 ducking = true;
-                const step = Math.min(14, Math.max(4, Math.round((liveDB - (limitDB - 2)) * 1.6)));
+                const step = Math.min(22, Math.max(6, Math.round((liveDB - (limitDB - 3)) * 2.6)));
                 volPct = Math.max(5, volPct - step);
                 overSec = 0;
               }
             } else {
               overSec = Math.max(0, overSec - 0.5);
-              if (liveDB <= limitDB - 8 && volPct < 80) {
+              if (liveDB <= limitDB - 9 && volPct < 80) {
                 quietSec += 0.5;
-                if (quietSec >= 2.0) {
+                if (quietSec >= 3.0) {
                   ducking = false; boosting = true;
-                  volPct = Math.min(80, volPct + 4);
+                  volPct = Math.min(80, volPct + 3);
                   quietSec = 1.0;
                 }
               } else {
                 quietSec = 0; boosting = false;
-                if (liveDB <= limitDB - 2 && liveDB > limitDB - 8) ducking = false;
+                if (liveDB <= limitDB - 3 && liveDB > limitDB - 9) ducking = false;
               }
             }
           } else {

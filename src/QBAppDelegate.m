@@ -128,7 +128,7 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     if ([ver isKindOfClass:[NSString class]] && ver.length > 0) {
         snprintf(_versionText, sizeof(_versionText), "v%s", ver.UTF8String);
     } else {
-        strlcpy(_versionText, "v1.1.2", sizeof(_versionText));
+        strlcpy(_versionText, "v1.1.3", sizeof(_versionText));
     }
 
     // Fixed-width status bar item (zero horizontal jitter)

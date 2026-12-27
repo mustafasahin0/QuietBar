@@ -489,7 +489,8 @@ static void qb_autovol_clear_motion(QBAutoVolumeController *c, float scalar) {
     c->noResponseBoosts = 0;
     c->overHoldSec = 0.0;
     c->quietHoldSec = 0.0;
-    c->nextAdjustMonotonic = 0.0;
+    c->nextLowerMonotonic = 0.0;
+    c->nextBoostMonotonic = 0.0;
 }
 
 void qb_autovol_note_manual_lower(QBAutoVolumeController *c, float actualScalar, double nowMonotonic) {
@@ -586,12 +587,12 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
     if (!isfinite(fastDBA)) fastDBA = kQBMinDisplayDBA;
     if (!isfinite(slowDBA)) slowDBA = kQBMinDisplayDBA;
     double limit = (double)qb_clamp_threshold_db(activeLimitDB);
-    // Responsive blended level reacts ~3x faster than pure 1s slowDBA while smoothing sub-window jitter
-    double controlDBA = 0.65 * fastDBA + 0.35 * slowDBA;
-    double peakDBA = (controlDBA > slowDBA) ? controlDBA : slowDBA;
+    // Asymmetric detection: eager max(fast, slow) for over-limit protection; calm 1s slowDBA for raising
+    double hotDBA  = (fastDBA > slowDBA) ? fastDBA : slowDBA;
+    double calmDBA = slowDBA;
 
-    // 2. Above active limit: confirm across >=2 ticks (~0.5s) then proportionally step down every ~0.5s
-    if (peakDBA >= limit) {
+    // 2. Above active limit: fast, decisive downward cuts (never blocked by boost cooldown)
+    if (hotDBA >= limit) {
         c->quietHoldSec = 0.0;
         c->isBoosting = false;
         c->atCeiling = false;
@@ -604,18 +605,20 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
             return QBAutoVolActionNone;
         }
 
-        // Cap per-tick hold credit to 0.30s so a single 2 Hz tick catching a brief clap never false-triggers
-        c->overHoldSec = qb_min_d(c->overHoldSec + qb_min_d(dtSec, 0.30), kQBAutoVolAttackHoldSec);
+        // Confirm isolated claps (fast jumped while 1s slow is far below limit) across 2 ticks;
+        // once room energy is already near/above target, act immediately on the first tick.
+        double maxCredit = (slowDBA < limit - 6.0) ? 0.15 : dtSec;
+        c->overHoldSec = qb_min_d(c->overHoldSec + qb_min_d(dtSec, maxCredit), kQBAutoVolAttackHoldSec);
 
         if (c->overHoldSec >= kQBAutoVolAttackHoldSec &&
-            nowMonotonic >= c->nextAdjustMonotonic) {
+            nowMonotonic >= c->nextLowerMonotonic) {
             float floorScalar = (currentVolScalar < kQBAutoVolFloorScalar) ? currentVolScalar : kQBAutoVolFloorScalar;
             if (currentVolScalar <= floorScalar + 0.005f) {
                 c->atFloor = true;
                 return QBAutoVolActionNone;
             }
 
-            double excessDB = peakDBA - (limit - kQBAutoVolTargetMarginDB);
+            double excessDB = hotDBA - (limit - kQBAutoVolTargetMarginDB);
             float step = qb_clamp_f((float)(excessDB * (double)kQBAutoVolDownGainPerDB),
                                     kQBAutoVolMinDownStep, kQBAutoVolMaxDownStep);
             float target = currentVolScalar - step;
@@ -629,15 +632,16 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
             c->isDucking = true;
             c->atFloor = (target <= floorScalar + 0.005f);
             c->lastSetScalar = target;
-            c->nextAdjustMonotonic = nowMonotonic + kQBAutoVolDownCooldownSec;
+            c->nextLowerMonotonic = nowMonotonic + kQBAutoVolDownCooldownSec;
+            c->nextBoostMonotonic = nowMonotonic + kQBAutoVolPostDuckBoostWaitSec;
             if (outTargetScalar) *outTargetScalar = target;
             return QBAutoVolActionLower;
         }
         return QBAutoVolActionNone;
     }
 
-    // 3. Below active limit: decay attack timer and boost when sustained below target band
-    c->overHoldSec -= dtSec * 2.0;
+    // 3. Below active limit: keep attack primed against repeated loud beats; boost only carefully
+    c->overHoldSec -= dtSec;
     if (c->overHoldSec < 0.0) c->overHoldSec = 0.0;
 
     double boostThreshold = limit - kQBAutoVolBoostOffsetDB;
@@ -645,11 +649,11 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
         // At minimum 35 dB limit, never boost automatically
         c->quietHoldSec = 0.0;
         c->isBoosting = false;
-        if (controlDBA <= (limit - kQBClearHysteresisDB)) c->atFloor = false;
+        if (calmDBA <= (limit - kQBClearHysteresisDB)) c->atFloor = false;
         return QBAutoVolActionNone;
     }
 
-    if (controlDBA <= boostThreshold && fastDBA <= (limit - kQBAutoVolBoostFastMarginDB)) {
+    if (calmDBA <= boostThreshold && fastDBA <= (limit - kQBAutoVolBoostFastMarginDB)) {
         c->atFloor = false;
 
         if (c->manualBoostPauseUntil > nowMonotonic) {
@@ -662,14 +666,14 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
         // wait until room loudness rises noticeably before boosting again.
         if (c->silenceStalled) {
             if (fastDBA >= c->stallBaselineDBA + kQBAutoVolSilenceResumeDB ||
-                controlDBA >= c->stallBaselineDBA + 1.5) {
+                calmDBA >= c->stallBaselineDBA + 1.5) {
                 c->silenceStalled = false;
                 c->hasBoostRef = false;
                 c->noResponseBoosts = 0;
                 c->quietHoldSec = 0.0;
             } else {
-                if (controlDBA < c->stallBaselineDBA) {
-                    c->stallBaselineDBA = controlDBA;
+                if (calmDBA < c->stallBaselineDBA) {
+                    c->stallBaselineDBA = calmDBA;
                 }
                 return QBAutoVolActionNone;
             }
@@ -687,31 +691,31 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
         c->quietHoldSec = qb_min_d(c->quietHoldSec + qb_min_d(dtSec, 0.55), kQBAutoVolBoostHoldSec);
 
         if (c->quietHoldSec >= kQBAutoVolBoostHoldSec &&
-            nowMonotonic >= c->nextAdjustMonotonic) {
-            // Check acoustic response from previous boost step to guard against silent streams
+            nowMonotonic >= c->nextBoostMonotonic) {
+            // Check cumulative acoustic response from previous boost steps to guard against silent streams
             if (c->hasBoostRef) {
-                double rise = controlDBA - c->boostRefDBA;
+                double rise = calmDBA - c->boostRefDBA;
                 if (rise >= kQBAutoVolResponseMinDB) {
                     c->noResponseBoosts = 0;
-                    c->boostRefDBA = controlDBA;
+                    c->boostRefDBA = calmDBA;
                 } else {
                     c->noResponseBoosts++;
                     uint8_t maxTries = (currentVolScalar < 0.35f) ? 3u : 2u;
                     if (c->noResponseBoosts >= maxTries) {
                         c->silenceStalled = true;
                         c->isBoosting = false;
-                        c->stallBaselineDBA = controlDBA;
+                        c->stallBaselineDBA = calmDBA;
                         c->quietHoldSec = 0.0;
                         return QBAutoVolActionNone;
                     }
                 }
             } else {
-                c->boostRefDBA = controlDBA;
+                c->boostRefDBA = calmDBA;
                 c->hasBoostRef = true;
                 c->noResponseBoosts = 0;
             }
 
-            double deficitDB = (boostThreshold + 2.0) - controlDBA;
+            double deficitDB = (boostThreshold + 2.0) - calmDBA;
             float step = qb_clamp_f((float)(deficitDB * (double)kQBAutoVolUpGainPerDB),
                                     kQBAutoVolMinUpStep, kQBAutoVolMaxUpStep);
             if (c->noResponseBoosts > 0) step = kQBAutoVolMinUpStep;
@@ -725,17 +729,17 @@ QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
             c->isDucking = false;
             c->isBoosting = !c->atCeiling;
             c->lastSetScalar = target;
-            c->nextAdjustMonotonic = nowMonotonic + kQBAutoVolUpCooldownSec;
+            c->nextBoostMonotonic = nowMonotonic + kQBAutoVolUpCooldownSec;
             if (outTargetScalar) *outTargetScalar = target;
             return QBAutoVolActionBoost;
         }
     } else {
-        // Comfort deadband [limit - 8 dB, limit): hold steady to prevent hunting
+        // Comfort deadband [limit - 9 dB, limit): hold steady to prevent hunting
         c->quietHoldSec = 0.0;
         c->isBoosting = false;
         c->hasBoostRef = false;
         c->noResponseBoosts = 0;
-        if (controlDBA <= (limit - kQBClearHysteresisDB)) {
+        if (calmDBA <= (limit - kQBClearHysteresisDB)) {
             c->atFloor = false;
         }
     }
