@@ -181,10 +181,10 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 }
 
 // -----------------------------------------------------------------------------
-// Pure CoreText & Vector Drawing Helpers
+// Pure C CoreText & Vector Drawing Helpers (zero ObjC dispatch / metadata bloat)
 // -----------------------------------------------------------------------------
 
-- (CGFloat)measureText:(const char *)utf8 font:(CTFontRef)font {
+static CGFloat qb_measure_text(const char *utf8, CTFontRef font) {
     if (!utf8 || !utf8[0]) return 0.0;
     CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
     if (!str) return 0.0;
@@ -203,7 +203,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     return w;
 }
 
-- (void)drawText:(const char *)utf8 atPoint:(NSPoint)pt font:(CTFontRef)font color:(CGColorRef)color inContext:(CGContextRef)ctx {
+static void qb_draw_text(CGContextRef ctx, const char *utf8, CGFloat x, CGFloat y, CTFontRef font, CGColorRef color) {
     if (!utf8 || !utf8[0] || !ctx) return;
     CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
     if (!str) return;
@@ -214,7 +214,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                                                &kCFTypeDictionaryValueCallBacks);
     CFAttributedStringRef astr = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
     CTLineRef line = CTLineCreateWithAttributedString(astr);
-    CGContextSetTextPosition(ctx, pt.x, pt.y);
+    CGContextSetTextPosition(ctx, x, y);
     CTLineDraw(line, ctx);
     CFRelease(line);
     CFRelease(astr);
@@ -222,22 +222,22 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CFRelease(str);
 }
 
-- (void)drawCenteredText:(const char *)utf8 inRect:(NSRect)rect font:(CTFontRef)font color:(CGColorRef)color inContext:(CGContextRef)ctx {
-    CGFloat w = [self measureText:utf8 font:font];
+static void qb_draw_centered(CGContextRef ctx, const char *utf8, NSRect rect, CTFontRef font, CGColorRef color) {
+    CGFloat w = qb_measure_text(utf8, font);
     CGFloat capH = CTFontGetCapHeight(font);
     CGFloat x = rect.origin.x + floor((rect.size.width - w) * 0.5);
     CGFloat y = rect.origin.y + floor((rect.size.height - capH) * 0.5) + 0.5;
-    [self drawText:utf8 atPoint:NSMakePoint(x, y) font:font color:color inContext:ctx];
+    qb_draw_text(ctx, utf8, x, y, font, color);
 }
 
-- (void)fillRoundedRect:(NSRect)r radius:(CGFloat)rad inContext:(CGContextRef)ctx {
+static void qb_fill_rrect(CGContextRef ctx, NSRect r, CGFloat rad) {
     CGPathRef p = CGPathCreateWithRoundedRect(r, rad, rad, NULL);
     CGContextAddPath(ctx, p);
     CGContextFillPath(ctx);
     CGPathRelease(p);
 }
 
-- (void)strokeRoundedRect:(NSRect)r radius:(CGFloat)rad width:(CGFloat)lw inContext:(CGContextRef)ctx {
+static void qb_stroke_rrect(CGContextRef ctx, NSRect r, CGFloat rad, CGFloat lw) {
     CGPathRef p = CGPathCreateWithRoundedRect(r, rad, rad, NULL);
     CGContextSetLineWidth(ctx, lw);
     CGContextAddPath(ctx, p);
@@ -245,14 +245,39 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGPathRelease(p);
 }
 
-- (void)drawSwitchInRect:(NSRect)swRect on:(BOOL)on avail:(BOOL)avail onCol:(CGColorRef)onCol white:(CGColorRef)white dark:(BOOL)isDark ctx:(CGContextRef)ctx {
+static void qb_fill_tint(CGContextRef ctx, BOOL isDark, CGFloat darkA, CGFloat lightA, NSRect r, CGFloat rad) {
+    CGFloat v = isDark ? 1.0 : 0.0;
+    CGContextSetRGBFillColor(ctx, v, v, v, isDark ? darkA : lightA);
+    qb_fill_rrect(ctx, r, rad);
+}
+
+static void qb_fill_pill_bg(CGContextRef ctx, BOOL isDark, BOOL hovered, NSRect r, CGFloat rad) {
+    qb_fill_tint(ctx, isDark, hovered ? 0.13 : 0.07, hovered ? 0.09 : 0.05, r, rad);
+}
+
+static void qb_fill_alpha_rrect(CGContextRef ctx, CGColorRef col, CGFloat alpha, NSRect r, CGFloat rad) {
+    CGContextSaveGState(ctx);
+    CGContextSetAlpha(ctx, alpha);
+    CGContextSetFillColorWithColor(ctx, col);
+    qb_fill_rrect(ctx, r, rad);
+    CGContextRestoreGState(ctx);
+}
+
+static void qb_stroke_alpha_rrect(CGContextRef ctx, CGColorRef col, CGFloat alpha, NSRect r, CGFloat rad, CGFloat lw) {
+    CGContextSaveGState(ctx);
+    CGContextSetAlpha(ctx, alpha);
+    CGContextSetStrokeColorWithColor(ctx, col);
+    qb_stroke_rrect(ctx, r, rad, lw);
+    CGContextRestoreGState(ctx);
+}
+
+static void qb_draw_switch(CGContextRef ctx, NSRect swRect, BOOL on, BOOL avail, CGColorRef onCol, CGColorRef white, BOOL isDark) {
     if (on) {
         CGContextSetFillColorWithColor(ctx, onCol);
+        qb_fill_rrect(ctx, swRect, 7.0);
     } else {
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 avail ? (isDark ? 0.22 : 0.18) : (isDark ? 0.10 : 0.08));
+        qb_fill_tint(ctx, isDark, avail ? 0.22 : 0.10, avail ? 0.18 : 0.08, swRect, 7.0);
     }
-    [self fillRoundedRect:swRect radius:7.0 inContext:ctx];
 
     CGFloat knobCX = on ? (NSMaxX(swRect) - 7.0) : (NSMinX(swRect) + 7.0);
     CGContextSaveGState(ctx);
@@ -263,7 +288,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextRestoreGState(ctx);
 }
 
-- (void)drawSpeakerDownIcon:(CGContextRef)ctx center:(CGPoint)c color:(CGColorRef)color {
+static void qb_draw_speaker_down(CGContextRef ctx, CGPoint c, CGColorRef color) {
     CGContextSaveGState(ctx);
     CGContextSetFillColorWithColor(ctx, color);
     CGContextSetStrokeColorWithColor(ctx, color);
@@ -271,7 +296,6 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextSetLineJoin(ctx, kCGLineJoinRound);
 
-    // Compact speaker body on left
     CGContextMoveToPoint(ctx, c.x - 5.5, c.y - 2.0);
     CGContextAddLineToPoint(ctx, c.x - 3.0, c.y - 2.0);
     CGContextAddLineToPoint(ctx, c.x + 0.2, c.y - 4.6);
@@ -281,14 +305,13 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextClosePath(ctx);
     CGContextFillPath(ctx);
 
-    // Minus sign on right
     CGContextMoveToPoint(ctx, c.x + 2.5, c.y);
     CGContextAddLineToPoint(ctx, c.x + 6.0, c.y);
     CGContextStrokePath(ctx);
     CGContextRestoreGState(ctx);
 }
 
-- (void)drawBellIcon:(CGContextRef)ctx center:(CGPoint)c color:(CGColorRef)color slashed:(BOOL)slashed {
+static void qb_draw_bell(CGContextRef ctx, CGPoint c, CGColorRef color, BOOL slashed) {
     CGContextSaveGState(ctx);
     CGContextSetStrokeColorWithColor(ctx, color);
     CGContextSetFillColorWithColor(ctx, color);
@@ -296,7 +319,6 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextSetLineJoin(ctx, kCGLineJoinRound);
 
-    // Simple bell dome
     CGContextMoveToPoint(ctx, c.x - 4.2, c.y - 2.6);
     CGContextAddLineToPoint(ctx, c.x + 4.2, c.y - 2.6);
     CGContextStrokePath(ctx);
@@ -308,7 +330,6 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextAddLineToPoint(ctx, c.x + 3.8, c.y - 2.6);
     CGContextStrokePath(ctx);
 
-    // Clapper dot
     CGContextAddArc(ctx, c.x, c.y - 4.3, 1.1, 0, 2.0 * M_PI, 0);
     CGContextFillPath(ctx);
 
@@ -321,7 +342,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextRestoreGState(ctx);
 }
 
-- (void)drawQuitIcon:(CGContextRef)ctx center:(CGPoint)c color:(CGColorRef)color {
+static void qb_draw_quit(CGContextRef ctx, CGPoint c, CGColorRef color) {
     CGContextSaveGState(ctx);
     CGContextSetStrokeColorWithColor(ctx, color);
     CGContextSetLineWidth(ctx, 1.5);
@@ -378,23 +399,24 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     NSAppearance *app = self.effectiveAppearance ?: [NSAppearance currentDrawingAppearance];
     BOOL isDark = [[app bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
                    isEqualToString:NSAppearanceNameDarkAqua];
+    CGFloat bw = isDark ? 1.0 : 0.0;
 
     // 1. Outer popover card (matching BasicTimer dark/light glass styling)
     CGContextSetRGBFillColor(ctx, isDark ? 0.145 : 0.975, isDark ? 0.145 : 0.975, isDark ? 0.157 : 0.985, 0.97);
-    [self fillRoundedRect:NSInsetRect(bounds, 0.5, 0.5) radius:12.0 inContext:ctx];
+    qb_fill_rrect(ctx, NSInsetRect(bounds, 0.5, 0.5), 12.0);
 
-    CGContextSetRGBStrokeColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.16 : 0.12);
-    [self strokeRoundedRect:NSInsetRect(bounds, 0.5, 0.5) radius:12.0 width:1.0 inContext:ctx];
+    CGContextSetRGBStrokeColor(ctx, bw, bw, bw, isDark ? 0.16 : 0.12);
+    qb_stroke_rrect(ctx, NSInsetRect(bounds, 0.5, 0.5), 12.0, 1.0);
 
     if (isDark) {
         CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.05);
-        [self strokeRoundedRect:NSInsetRect(bounds, 1.5, 1.5) radius:11.0 width:1.0 inContext:ctx];
+        qb_stroke_rrect(ctx, NSInsetRect(bounds, 1.5, 1.5), 11.0, 1.0);
     }
 
     // Palette
-    CGColorRef fg       = CGColorCreateSRGB(isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.96 : 0.90);
-    CGColorRef secFG    = CGColorCreateSRGB(isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.64 : 0.58);
-    CGColorRef mutedFG  = CGColorCreateSRGB(isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.42 : 0.44);
+    CGColorRef fg       = CGColorCreateSRGB(bw, bw, bw, isDark ? 0.96 : 0.90);
+    CGColorRef secFG    = CGColorCreateSRGB(bw, bw, bw, isDark ? 0.64 : 0.58);
+    CGColorRef mutedFG  = CGColorCreateSRGB(bw, bw, bw, isDark ? 0.42 : 0.44);
     CGColorRef whiteCG  = CGColorCreateSRGB(1.0, 1.0, 1.0, 1.0);
     CGColorRef blueCG   = CGColorCreateSRGB(0.04, 0.52, 1.0, 1.0);
     CGColorRef greenCG  = CGColorCreateSRGB(0.19, isDark ? 0.82 : 0.72, 0.35, 1.0);
@@ -424,7 +446,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     else if (_snap.monitorState == QBMonitorStateElevated) dbColor = amberCG;
     else if (!_snap.hasReading) dbColor = mutedFG;
 
-    [self drawText:dbBuf atPoint:NSMakePoint(12.0, 314.0) font:ctBig color:dbColor inContext:ctx];
+    qb_draw_text(ctx, dbBuf, 12.0, 314.0, ctBig, dbColor);
 
     // Status pill right next to readout
     char statusBuf[28];
@@ -473,53 +495,41 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         badgeAlpha = 0.18;
     }
 
-    CGFloat stW = [self measureText:statusBuf font:ctBold] + 14.0;
+    CGFloat stW = qb_measure_text(statusBuf, ctBold) + 14.0;
     if (stW > 98.0) stW = 98.0;
     NSRect statusRect = NSMakeRect(80.0, 311.0, stW, 19.0);
-    CGContextSaveGState(ctx);
-    CGContextSetAlpha(ctx, badgeAlpha);
-    CGContextSetFillColorWithColor(ctx, badgeTint);
-    [self fillRoundedRect:statusRect radius:9.5 inContext:ctx];
-    CGContextRestoreGState(ctx);
-    [self drawCenteredText:statusBuf inRect:statusRect font:ctBold color:badgeTint inContext:ctx];
+    qb_fill_alpha_rrect(ctx, badgeTint, badgeAlpha, statusRect, 9.5);
+    qb_draw_centered(ctx, statusBuf, statusRect, ctBold, badgeTint);
 
     // Header vector icon buttons: Lower Volume, Snooze, Quit
     BOOL isSnoozed = (_snap.monitorState == QBMonitorStateSnoozed);
     if (_hoveredHit == kQBHitLowerVol && _snap.canControlVolume) {
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.12 : 0.07);
-        [self fillRoundedRect:kLowerVolRect radius:7.0 inContext:ctx];
+        qb_fill_tint(ctx, isDark, 0.12, 0.07, kLowerVolRect, 7.0);
     } else if (_hoveredHit == kQBHitSnooze) {
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.12 : 0.07);
-        [self fillRoundedRect:kSnoozeBtnRect radius:7.0 inContext:ctx];
+        qb_fill_tint(ctx, isDark, 0.12, 0.07, kSnoozeBtnRect, 7.0);
     } else if (_hoveredHit == kQBHitQuit) {
-        CGContextSetRGBFillColor(ctx, 1.0, 0.27, 0.23, isDark ? 0.22 : 0.14);
-        [self fillRoundedRect:kQuitBtnRect radius:7.0 inContext:ctx];
+        qb_fill_alpha_rrect(ctx, redCG, isDark ? 0.22 : 0.14, kQuitBtnRect, 7.0);
     }
 
     CGColorRef volCol = _volFlash ? greenCG : (!_snap.canControlVolume ? mutedFG : (_hoveredHit == kQBHitLowerVol ? fg : secFG));
-    [self drawSpeakerDownIcon:ctx center:CGPointMake(NSMidX(kLowerVolRect), NSMidY(kLowerVolRect)) color:volCol];
+    qb_draw_speaker_down(ctx, CGPointMake(NSMidX(kLowerVolRect), NSMidY(kLowerVolRect)), volCol);
 
     CGColorRef snoozeCol = isSnoozed ? amberCG : (_hoveredHit == kQBHitSnooze ? fg : secFG);
-    [self drawBellIcon:ctx center:CGPointMake(NSMidX(kSnoozeBtnRect), NSMidY(kSnoozeBtnRect)) color:snoozeCol slashed:isSnoozed];
+    qb_draw_bell(ctx, CGPointMake(NSMidX(kSnoozeBtnRect), NSMidY(kSnoozeBtnRect)), snoozeCol, isSnoozed);
 
     CGColorRef quitCol = (_hoveredHit == kQBHitQuit) ? redCG : secFG;
-    [self drawQuitIcon:ctx center:CGPointMake(NSMidX(kQuitBtnRect), NSMidY(kQuitBtnRect)) color:quitCol];
+    qb_draw_quit(ctx, CGPointMake(NSMidX(kQuitBtnRect), NSMidY(kQuitBtnRect)), quitCol);
 
     // 3. Live Acoustic Meter Bar OR Microphone Permission CTA
     if (_snap.permissionStatus != QBMicPermissionAuthorized) {
-        CGContextSetFillColorWithColor(ctx, blueCG);
-        CGContextSaveGState(ctx);
-        CGContextSetAlpha(ctx, (_hoveredHit == kQBHitPermission) ? 1.0 : 0.88);
-        [self fillRoundedRect:kPermBtnRect radius:7.0 inContext:ctx];
-        CGContextRestoreGState(ctx);
+        qb_fill_alpha_rrect(ctx, blueCG, (_hoveredHit == kQBHitPermission) ? 1.0 : 0.88, kPermBtnRect, 7.0);
         const char *cta = (_snap.permissionStatus == QBMicPermissionDenied)
             ? "Open Microphone Settings…"
             : "Allow Microphone Access";
-        [self drawCenteredText:cta inRect:kPermBtnRect font:ctBold color:whiteCG inContext:ctx];
+        qb_draw_centered(ctx, cta, kPermBtnRect, ctBold, whiteCG);
     } else {
         // Track (30 dB to 90 dB display scale)
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.12 : 0.08);
-        [self fillRoundedRect:kMeterBarRect radius:5.0 inContext:ctx];
+        qb_fill_tint(ctx, isDark, 0.12, 0.08, kMeterBarRect, 5.0);
 
         if (_snap.hasReading) {
             CGFloat norm = (CGFloat)((_snap.fastDBA - 30.0) / 60.0);
@@ -535,8 +545,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                     fillCol = amberCG;
                 }
                 CGContextSetFillColorWithColor(ctx, fillCol);
-                [self fillRoundedRect:NSMakeRect(kMeterBarRect.origin.x, kMeterBarRect.origin.y, fillW, kMeterBarRect.size.height)
-                               radius:5.0 inContext:ctx];
+                qb_fill_rrect(ctx, NSMakeRect(kMeterBarRect.origin.x, kMeterBarRect.origin.y, fillW, kMeterBarRect.size.height), 5.0);
             }
         }
 
@@ -546,11 +555,8 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
             if (avgNorm < 0.0) avgNorm = 0.0;
             if (avgNorm > 1.0) avgNorm = 1.0;
             CGFloat avgX = round(kMeterBarRect.origin.x + avgNorm * kMeterBarRect.size.width) - 1.5;
-            CGContextSaveGState(ctx);
             CGContextSetFillColorWithColor(ctx, blueCG);
-            [self fillRoundedRect:NSMakeRect(avgX, kMeterBarRect.origin.y + 1.0, 3.0, kMeterBarRect.size.height - 2.0)
-                           radius:1.5 inContext:ctx];
-            CGContextRestoreGState(ctx);
+            qb_fill_rrect(ctx, NSMakeRect(avgX, kMeterBarRect.origin.y + 1.0, 3.0, kMeterBarRect.size.height - 2.0), 1.5);
         }
 
         // Crisp threshold pin marker on the meter bar
@@ -559,16 +565,13 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         if (limNorm > 1.0) limNorm = 1.0;
         CGFloat pinX = round(kMeterBarRect.origin.x + limNorm * kMeterBarRect.size.width) - 1.0;
         CGContextSetFillColorWithColor(ctx, fg);
-        [self fillRoundedRect:NSMakeRect(pinX, kMeterBarRect.origin.y - 2.0, 2.0, kMeterBarRect.size.height + 4.0)
-                       radius:1.0 inContext:ctx];
+        qb_fill_rrect(ctx, NSMakeRect(pinX, kMeterBarRect.origin.y - 2.0, 2.0, kMeterBarRect.size.height + 4.0), 1.0);
     }
 
     // 3b. Rolling Average Row: [ Avg 1m · 51 dB ]  [ Bar: Live / Avg ]
     {
         BOOL avgHov = (_hoveredHit == kQBHitAvgWindow);
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 avgHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-        [self fillRoundedRect:kAvgWindowRect radius:6.5 inContext:ctx];
+        qb_fill_pill_bg(ctx, isDark, avgHov, kAvgWindowRect, 6.5);
 
         char winLbl[8];
         qb_format_avg_window(_snap.avgWindowSec, winLbl);
@@ -587,31 +590,18 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         } else {
             snprintf(avgBuf, sizeof(avgBuf), "Avg %s \xC2\xB7 -- dB", winLbl);
         }
-        [self drawCenteredText:avgBuf inRect:kAvgWindowRect font:(_snap.hasAvgReading ? ctBold : ctPill) color:avgTextCol inContext:ctx];
+        qb_draw_centered(ctx, avgBuf, kAvgWindowRect, (_snap.hasAvgReading ? ctBold : ctPill), avgTextCol);
 
         BOOL barAvg = _snap.menuBarShowsAvg;
         BOOL barHov = (_hoveredHit == kQBHitBarSource);
         if (barAvg) {
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, isDark ? 0.24 : 0.16);
-            CGContextSetFillColorWithColor(ctx, blueCG);
-            [self fillRoundedRect:kBarSourceRect radius:6.5 inContext:ctx];
-            CGContextRestoreGState(ctx);
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, 0.55);
-            CGContextSetStrokeColorWithColor(ctx, blueCG);
-            [self strokeRoundedRect:NSInsetRect(kBarSourceRect, 0.5, 0.5) radius:6.5 width:1.0 inContext:ctx];
-            CGContextRestoreGState(ctx);
+            qb_fill_alpha_rrect(ctx, blueCG, isDark ? 0.24 : 0.16, kBarSourceRect, 6.5);
+            qb_stroke_alpha_rrect(ctx, blueCG, 0.55, NSInsetRect(kBarSourceRect, 0.5, 0.5), 6.5, 1.0);
         } else {
-            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                     barHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-            [self fillRoundedRect:kBarSourceRect radius:6.5 inContext:ctx];
+            qb_fill_pill_bg(ctx, isDark, barHov, kBarSourceRect, 6.5);
         }
-        [self drawCenteredText:(barAvg ? "Bar: Avg" : "Bar: Live")
-                        inRect:kBarSourceRect
-                          font:(barAvg ? ctBold : ctPill)
-                         color:(barAvg ? blueCG : (barHov ? fg : secFG))
-                     inContext:ctx];
+        qb_draw_centered(ctx, barAvg ? "Bar: Avg" : "Bar: Live", kBarSourceRect,
+                         barAvg ? ctBold : ctPill, barAvg ? blueCG : (barHov ? fg : secFG));
     }
 
     // 4. Custom Threshold Label + Slider (35 - 90 dB)
@@ -627,7 +617,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         limTitle = "Noise Limit";
         limTitleCol = secFG;
     }
-    [self drawText:limTitle atPoint:NSMakePoint(12.0, 239.0) font:ctPill color:limTitleCol inContext:ctx];
+    qb_draw_text(ctx, limTitle, 12.0, 239.0, ctPill, limTitleCol);
 
     char limVal[24];
     if ((_snap.quietHoursActiveNow || _snap.nightOverrideActive) &&
@@ -636,13 +626,12 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     } else {
         snprintf(limVal, sizeof(limVal), "%d dB", _snap.activeThresholdDB);
     }
-    CGFloat lvW = [self measureText:limVal font:ctBold];
-    [self drawText:limVal atPoint:NSMakePoint(264.0 - lvW, 239.0) font:ctBold color:fg inContext:ctx];
+    CGFloat lvW = qb_measure_text(limVal, ctBold);
+    qb_draw_text(ctx, limVal, 264.0 - lvW, 239.0, ctBold, fg);
 
     // Slider track & fill (synced to activeThresholdDB, indigo during Night enforcement)
     CGColorRef activeAccent = _snap.quietHoursActiveNow ? indigoCG : blueCG;
-    CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.16 : 0.12);
-    [self fillRoundedRect:kSliderTrackRect radius:2.0 inContext:ctx];
+    qb_fill_tint(ctx, isDark, 0.16, 0.12, kSliderTrackRect, 2.0);
 
     CGFloat sliderNorm = (CGFloat)(_snap.activeThresholdDB - kQBMinThresholdDB) /
                          (CGFloat)(kQBMaxThresholdDB - kQBMinThresholdDB);
@@ -651,9 +640,8 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 
     CGFloat knobX = kSliderTrackRect.origin.x + sliderNorm * kSliderTrackRect.size.width;
     CGContextSetFillColorWithColor(ctx, activeAccent);
-    [self fillRoundedRect:NSMakeRect(kSliderTrackRect.origin.x, kSliderTrackRect.origin.y,
-                                     MAX(4.0, knobX - kSliderTrackRect.origin.x), kSliderTrackRect.size.height)
-                   radius:2.0 inContext:ctx];
+    qb_fill_rrect(ctx, NSMakeRect(kSliderTrackRect.origin.x, kSliderTrackRect.origin.y,
+                                  MAX(4.0, knobX - kSliderTrackRect.origin.x), kSliderTrackRect.size.height), 2.0);
 
     // Subtle saved Daytime limit marker tick when active limit differs from saved Daytime limit
     if (_snap.activeThresholdDB != _snap.baseThresholdDB) {
@@ -662,11 +650,8 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         if (dayNorm < 0.0) dayNorm = 0.0;
         if (dayNorm > 1.0) dayNorm = 1.0;
         CGFloat dayX = round(kSliderTrackRect.origin.x + dayNorm * kSliderTrackRect.size.width) - 1.0;
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 isDark ? 0.36 : 0.28);
-        [self fillRoundedRect:NSMakeRect(dayX, kSliderTrackRect.origin.y - 2.0,
-                                         2.0, kSliderTrackRect.size.height + 4.0)
-                       radius:1.0 inContext:ctx];
+        qb_fill_tint(ctx, isDark, 0.36, 0.28,
+                     NSMakeRect(dayX, kSliderTrackRect.origin.y - 2.0, 2.0, kSliderTrackRect.size.height + 4.0), 1.0);
     }
 
     // Slider thumb
@@ -686,26 +671,13 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         BOOL selected = (_snap.activeThresholdDB == kPresetVals[i]);
         BOOL hovered = (_hoveredHit == (kQBHitPresetNight + i));
         if (selected) {
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, isDark ? 0.24 : 0.16);
-            CGContextSetFillColorWithColor(ctx, activeAccent);
-            [self fillRoundedRect:kPresetRects[i] radius:6.5 inContext:ctx];
-            CGContextRestoreGState(ctx);
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, 0.55);
-            CGContextSetStrokeColorWithColor(ctx, activeAccent);
-            [self strokeRoundedRect:NSInsetRect(kPresetRects[i], 0.5, 0.5) radius:6.5 width:1.0 inContext:ctx];
-            CGContextRestoreGState(ctx);
+            qb_fill_alpha_rrect(ctx, activeAccent, isDark ? 0.24 : 0.16, kPresetRects[i], 6.5);
+            qb_stroke_alpha_rrect(ctx, activeAccent, 0.55, NSInsetRect(kPresetRects[i], 0.5, 0.5), 6.5, 1.0);
         } else {
-            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                     hovered ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-            [self fillRoundedRect:kPresetRects[i] radius:6.5 inContext:ctx];
+            qb_fill_pill_bg(ctx, isDark, hovered, kPresetRects[i], 6.5);
         }
-        [self drawCenteredText:kPresetTitles[i]
-                        inRect:kPresetRects[i]
-                          font:(selected ? ctBold : ctPill)
-                         color:(selected ? activeAccent : (hovered ? fg : secFG))
-                     inContext:ctx];
+        qb_draw_centered(ctx, kPresetTitles[i], kPresetRects[i],
+                         selected ? ctBold : ctPill, selected ? activeAccent : (hovered ? fg : secFG));
     }
 
     // 5b. Dedicated Auto Volume Toggle Row (Auto-Lower + Gentle Restore)
@@ -713,24 +685,15 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         BOOL avOn = _snap.autoVolumeEnabled;
         BOOL avHov = (_hoveredHit == kQBHitAutoVol);
         if (avOn && _snap.autoVolumeDucking) {
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, isDark ? 0.20 : 0.13);
-            CGContextSetFillColorWithColor(ctx, blueCG);
-            [self fillRoundedRect:kAutoVolRect radius:6.5 inContext:ctx];
-            CGContextRestoreGState(ctx);
+            qb_fill_alpha_rrect(ctx, blueCG, isDark ? 0.20 : 0.13, kAutoVolRect, 6.5);
         } else {
-            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                     avHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-            [self fillRoundedRect:kAutoVolRect radius:6.5 inContext:ctx];
+            qb_fill_pill_bg(ctx, isDark, avHov, kAutoVolRect, 6.5);
         }
 
         CGFloat capH = CTFontGetCapHeight(ctPill);
         CGFloat textY = kAutoVolRect.origin.y + floor((kAutoVolRect.size.height - capH) * 0.5) + 0.5;
-        [self drawText:"Auto Volume"
-               atPoint:NSMakePoint(kAutoVolRect.origin.x + 10.0, textY)
-                  font:(avOn ? ctBold : ctPill)
-                 color:((avOn || avHov) ? fg : secFG)
-             inContext:ctx];
+        qb_draw_text(ctx, "Auto Volume", kAutoVolRect.origin.x + 10.0, textY,
+                     avOn ? ctBold : ctPill, (avOn || avHov) ? fg : secFG);
 
         CGFloat swW = 26.0, swH = 14.0;
         NSRect swRect = NSMakeRect(NSMaxX(kAutoVolRect) - 10.0 - swW,
@@ -759,100 +722,71 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                 avFont = ctBold;
             }
             if (avStatus[0]) {
-                CGFloat swTextW = [self measureText:avStatus font:avFont];
+                CGFloat swTextW = qb_measure_text(avStatus, avFont);
                 CGFloat stCapH = CTFontGetCapHeight(avFont);
                 CGFloat stY = kAutoVolRect.origin.y + floor((kAutoVolRect.size.height - stCapH) * 0.5) + 0.5;
-                [self drawText:avStatus
-                       atPoint:NSMakePoint(NSMinX(swRect) - 8.0 - swTextW, stY)
-                          font:avFont
-                         color:avCol
-                     inContext:ctx];
+                qb_draw_text(ctx, avStatus, NSMinX(swRect) - 8.0 - swTextW, stY, avFont, avCol);
             }
         }
 
-        [self drawSwitchInRect:swRect on:avOn avail:YES onCol:(_snap.autoVolumeDucking ? blueCG : greenCG) white:whiteCG dark:isDark ctx:ctx];
+        qb_draw_switch(ctx, swRect, avOn, YES, _snap.autoVolumeDucking ? blueCG : greenCG, whiteCG, isDark);
     }
 
     // 6. Monitor Mode Segmented Pill (Auto vs Always On)
     NSRect segBg = NSMakeRect(12.0, 126.0, 252.0, 24.0);
-    CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.07 : 0.05);
-    [self fillRoundedRect:segBg radius:7.0 inContext:ctx];
+    qb_fill_pill_bg(ctx, isDark, NO, segBg, 7.0);
 
     NSRect activeSeg = _snap.alwaysOnMode ? kModeAlwaysRect : kModeAutoRect;
-    CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 1.0, isDark ? 1.0 : 1.0, isDark ? 1.0 : 1.0, isDark ? 0.16 : 0.92);
-    [self fillRoundedRect:NSInsetRect(activeSeg, 1.5, 1.5) radius:5.5 inContext:ctx];
+    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, isDark ? 0.16 : 0.92);
+    qb_fill_rrect(ctx, NSInsetRect(activeSeg, 1.5, 1.5), 5.5);
 
-    [self drawCenteredText:"Auto (Playing)" inRect:kModeAutoRect
-                      font:(!_snap.alwaysOnMode ? ctBold : ctPill)
-                     color:(!_snap.alwaysOnMode ? fg : (_hoveredHit == kQBHitModeAuto ? fg : secFG))
-                 inContext:ctx];
-    [self drawCenteredText:"Always On" inRect:kModeAlwaysRect
-                      font:(_snap.alwaysOnMode ? ctBold : ctPill)
-                     color:(_snap.alwaysOnMode ? fg : (_hoveredHit == kQBHitModeAlways ? fg : secFG))
-                 inContext:ctx];
+    qb_draw_centered(ctx, "Auto (Playing)", kModeAutoRect,
+                     !_snap.alwaysOnMode ? ctBold : ctPill,
+                     !_snap.alwaysOnMode ? fg : (_hoveredHit == kQBHitModeAuto ? fg : secFG));
+    qb_draw_centered(ctx, "Always On", kModeAlwaysRect,
+                     _snap.alwaysOnMode ? ctBold : ctPill,
+                     _snap.alwaysOnMode ? fg : (_hoveredHit == kQBHitModeAlways ? fg : secFG));
 
     // 7. Night Quiet Hours Row
     {
         BOOL qOn = _snap.quietHoursEnabled;
         BOOL qHov = (_hoveredHit == kQBHitQuietToggle);
         if (qOn) {
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, isDark ? 0.24 : 0.15);
-            CGContextSetFillColorWithColor(ctx, indigoCG);
-            [self fillRoundedRect:kQuietToggleRect radius:6.5 inContext:ctx];
-            CGContextRestoreGState(ctx);
+            qb_fill_alpha_rrect(ctx, indigoCG, isDark ? 0.24 : 0.15, kQuietToggleRect, 6.5);
         } else {
-            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                     qHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-            [self fillRoundedRect:kQuietToggleRect radius:6.5 inContext:ctx];
+            qb_fill_pill_bg(ctx, isDark, qHov, kQuietToggleRect, 6.5);
         }
-        [self drawCenteredText:qOn ? "\xE2\x98\xBE Night Hours: On" : "\xE2\x98\xBE Night Hours: Off"
-                        inRect:kQuietToggleRect
-                          font:(qOn ? ctBold : ctPill)
-                         color:(qOn ? indigoCG : (qHov ? fg : secFG))
-                     inContext:ctx];
+        qb_draw_centered(ctx, qOn ? "\xE2\x98\xBE Night Hours: On" : "\xE2\x98\xBE Night Hours: Off",
+                         kQuietToggleRect, qOn ? ctBold : ctPill, qOn ? indigoCG : (qHov ? fg : secFG));
 
         BOOL rHov = (_hoveredHit == kQBHitQuietHours);
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 rHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-        [self fillRoundedRect:kQuietRangeRect radius:6.5 inContext:ctx];
+        qb_fill_pill_bg(ctx, isDark, rHov, kQuietRangeRect, 6.5);
         char rangeBuf[24];
         snprintf(rangeBuf, sizeof(rangeBuf), "%02d:00 \xE2\x80\x93 %02d:00", _snap.quietStartHour, _snap.quietEndHour);
-        [self drawCenteredText:rangeBuf
-                        inRect:kQuietRangeRect
-                          font:ctPill
-                         color:(qOn ? (rHov ? fg : secFG) : mutedFG)
-                     inContext:ctx];
+        qb_draw_centered(ctx, rangeBuf, kQuietRangeRect, ctPill, qOn ? (rHov ? fg : secFG) : mutedFG);
     }
 
     // 8. Utility Row: Calibration Trim (- / +) + Test Banner
     {
-        // Calibration pill container
         NSRect calOuter = NSMakeRect(12.0, 62.0, 148.0, 24.0);
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.07 : 0.05);
-        [self fillRoundedRect:calOuter radius:6.5 inContext:ctx];
+        qb_fill_pill_bg(ctx, isDark, NO, calOuter, 6.5);
 
         if (_hoveredHit == kQBHitCalMinus) {
-            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.14 : 0.09);
-            [self fillRoundedRect:kCalMinusRect radius:6.0 inContext:ctx];
+            qb_fill_tint(ctx, isDark, 0.14, 0.09, kCalMinusRect, 6.0);
         } else if (_hoveredHit == kQBHitCalPlus) {
-            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 0.14 : 0.09);
-            [self fillRoundedRect:kCalPlusRect radius:6.0 inContext:ctx];
+            qb_fill_tint(ctx, isDark, 0.14, 0.09, kCalPlusRect, 6.0);
         }
-        [self drawCenteredText:"\xE2\x88\x92" inRect:kCalMinusRect font:ctBold color:(_hoveredHit == kQBHitCalMinus ? fg : secFG) inContext:ctx];
-        [self drawCenteredText:"+" inRect:kCalPlusRect font:ctBold color:(_hoveredHit == kQBHitCalPlus ? fg : secFG) inContext:ctx];
+        qb_draw_centered(ctx, "\xE2\x88\x92", kCalMinusRect, ctBold, _hoveredHit == kQBHitCalMinus ? fg : secFG);
+        qb_draw_centered(ctx, "+", kCalPlusRect, ctBold, _hoveredHit == kQBHitCalPlus ? fg : secFG);
 
         char calBuf[24];
         if (_snap.calibrationTrimDB > 0) snprintf(calBuf, sizeof(calBuf), "Cal +%d dB", _snap.calibrationTrimDB);
         else snprintf(calBuf, sizeof(calBuf), "Cal %d dB", _snap.calibrationTrimDB);
-        [self drawCenteredText:calBuf inRect:NSMakeRect(38.0, 62.0, 96.0, 24.0) font:ctPill color:secFG inContext:ctx];
+        qb_draw_centered(ctx, calBuf, NSMakeRect(38.0, 62.0, 96.0, 24.0), ctPill, secFG);
 
-        // Test Banner pill
         BOOL testHov = (_hoveredHit == kQBHitTestAlert);
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 testHov ? (isDark ? 0.14 : 0.09) : (isDark ? 0.07 : 0.05));
-        [self fillRoundedRect:kTestRect radius:6.5 inContext:ctx];
-        [self drawCenteredText:"Test Banner" inRect:kTestRect font:ctPill color:(testHov ? fg : secFG) inContext:ctx];
+        qb_fill_pill_bg(ctx, isDark, testHov, kTestRect, 6.5);
+        qb_draw_centered(ctx, "Test Banner", kTestRect, ctPill, testHov ? fg : secFG);
     }
 
     // 8b. Dedicated Launch at Login Toggle Row
@@ -860,30 +794,24 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         BOOL loginOn = _snap.launchAtLoginEnabled && _snap.launchAtLoginAvailable;
         BOOL needsApprove = _snap.launchAtLoginRequiresApproval && _snap.launchAtLoginAvailable;
         BOOL loginHov = (_hoveredHit == kQBHitLogin && _snap.launchAtLoginAvailable);
-        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                 loginHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
-        [self fillRoundedRect:kLoginRect radius:6.5 inContext:ctx];
+        qb_fill_pill_bg(ctx, isDark, loginHov, kLoginRect, 6.5);
 
         CGFloat capH = CTFontGetCapHeight(ctPill);
         CGFloat textY = kLoginRect.origin.y + floor((kLoginRect.size.height - capH) * 0.5) + 0.5;
-        [self drawText:"Launch at Login"
-               atPoint:NSMakePoint(kLoginRect.origin.x + 10.0, textY)
-                  font:(loginOn ? ctBold : ctPill)
-                 color:(_snap.launchAtLoginAvailable ? ((loginOn || loginHov) ? fg : secFG) : mutedFG)
-             inContext:ctx];
+        qb_draw_text(ctx, "Launch at Login", kLoginRect.origin.x + 10.0, textY,
+                     loginOn ? ctBold : ctPill,
+                     _snap.launchAtLoginAvailable ? ((loginOn || loginHov) ? fg : secFG) : mutedFG);
 
         if (needsApprove) {
             const char *appLbl = "Approve \xE2\x86\x97";
-            CGFloat aw = [self measureText:appLbl font:ctBold];
-            [self drawText:appLbl atPoint:NSMakePoint(NSMaxX(kLoginRect) - 10.0 - aw, textY)
-                      font:ctBold color:amberCG inContext:ctx];
+            CGFloat aw = qb_measure_text(appLbl, ctBold);
+            qb_draw_text(ctx, appLbl, NSMaxX(kLoginRect) - 10.0 - aw, textY, ctBold, amberCG);
         } else {
-            // Native-style pill toggle switch
             CGFloat swW = 26.0, swH = 14.0;
             NSRect swRect = NSMakeRect(NSMaxX(kLoginRect) - 10.0 - swW,
                                        kLoginRect.origin.y + (kLoginRect.size.height - swH) * 0.5,
                                        swW, swH);
-            [self drawSwitchInRect:swRect on:loginOn avail:_snap.launchAtLoginAvailable onCol:greenCG white:whiteCG dark:isDark ctx:ctx];
+            qb_draw_switch(ctx, swRect, loginOn, _snap.launchAtLoginAvailable, greenCG, whiteCG, isDark);
         }
     }
 
@@ -964,7 +892,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
             snprintf(hintBuf, sizeof(hintBuf), "%.24s", dev);
         }
     }
-    [self drawText:hintBuf atPoint:NSMakePoint(12.0, 9.5) font:ctSmall color:(_volFlash ? greenCG : mutedFG) inContext:ctx];
+    qb_draw_text(ctx, hintBuf, 12.0, 9.5, ctSmall, _volFlash ? greenCG : mutedFG);
 
     // Right footer: version & zero-overhead update checker
     char updBuf[28];
@@ -986,8 +914,8 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     } else {
         snprintf(updBuf, sizeof(updBuf), "%s \xC2\xB7 Update", _snap.versionText);
     }
-    CGFloat updW = [self measureText:updBuf font:updFont];
-    [self drawText:updBuf atPoint:NSMakePoint(264.0 - updW, 9.5) font:updFont color:updCol inContext:ctx];
+    CGFloat updW = qb_measure_text(updBuf, updFont);
+    qb_draw_text(ctx, updBuf, 264.0 - updW, 9.5, updFont, updCol);
 
     CGColorRelease(fg);
     CGColorRelease(secFG);

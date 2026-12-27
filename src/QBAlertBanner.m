@@ -107,7 +107,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
     }
 }
 
-- (void)drawText:(const char *)utf8 atPoint:(NSPoint)pt font:(CTFontRef)font color:(CGColorRef)color inContext:(CGContextRef)ctx {
+static void qb_banner_draw_text(CGContextRef ctx, const char *utf8, CGFloat x, CGFloat y, CTFontRef font, CGColorRef color) {
     if (!utf8 || !utf8[0] || !ctx) return;
     CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
     if (!str) return;
@@ -118,7 +118,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
                                                &kCFTypeDictionaryValueCallBacks);
     CFAttributedStringRef astr = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
     CTLineRef line = CTLineCreateWithAttributedString(astr);
-    CGContextSetTextPosition(ctx, pt.x, pt.y);
+    CGContextSetTextPosition(ctx, x, y);
     CTLineDraw(line, ctx);
     CFRelease(line);
     CFRelease(astr);
@@ -126,7 +126,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
     CFRelease(str);
 }
 
-- (void)drawCenteredText:(const char *)utf8 inRect:(NSRect)rect font:(CTFontRef)font color:(CGColorRef)color inContext:(CGContextRef)ctx {
+static void qb_banner_draw_centered(CGContextRef ctx, const char *utf8, NSRect rect, CTFontRef font, CGColorRef color) {
     if (!utf8 || !utf8[0] || !ctx) return;
     CFStringRef str = CFStringCreateWithCString(kCFAllocatorDefault, utf8, kCFStringEncodingUTF8);
     if (!str) return;
@@ -230,7 +230,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
     } else {
         snprintf(titleBuf, sizeof(titleBuf), "Too Loud \xC2\xB7 %d dB", _currentDBA);
     }
-    [self drawText:titleBuf atPoint:NSMakePoint(72.0, 62.0) font:ctTitle color:fg inContext:ctx];
+    qb_banner_draw_text(ctx, titleBuf, 72.0, 62.0, ctTitle, fg);
 
     // Subtitle
     char subBuf[80];
@@ -248,7 +248,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
     } else {
         snprintf(subBuf, sizeof(subBuf), "Above %d dB limit \xC2\xB7 %ds sustained", _limitDB, secs);
     }
-    [self drawText:subBuf atPoint:NSMakePoint(72.0, 44.0) font:ctSub color:secFG inContext:ctx];
+    qb_banner_draw_text(ctx, subBuf, 72.0, 44.0, ctSub, secFG);
 
     // Lower Volume pill button
     if (_canControlVolume) {
@@ -273,7 +273,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
         } else {
             strlcpy(lowerLbl, "Lower Volume", sizeof(lowerLbl));
         }
-        [self drawCenteredText:lowerLbl inRect:kBannerLowerRect font:ctBtn color:white inContext:ctx];
+        qb_banner_draw_centered(ctx, lowerLbl, kBannerLowerRect, ctBtn, white);
     }
 
     // Snooze 15m pill button
@@ -284,7 +284,7 @@ static const NSRect kBannerDismissRect = {{356.0, 60.0}, {22.0,  22.0}};
     CGContextAddPath(ctx, sp);
     CGContextFillPath(ctx);
     CGPathRelease(sp);
-    [self drawCenteredText:"Snooze 15m" inRect:snoozeRect font:ctBtn color:(_hoveredHit == kQBBannerHitSnooze ? fg : secFG) inContext:ctx];
+    qb_banner_draw_centered(ctx, "Snooze 15m", snoozeRect, ctBtn, (_hoveredHit == kQBBannerHitSnooze ? fg : secFG));
 
     // Dismiss 'x' button top-right
     if (_hoveredHit == kQBBannerHitDismiss) {

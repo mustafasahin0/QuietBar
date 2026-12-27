@@ -467,10 +467,9 @@ static int64_t qb_current_quiet_window_id(int startHour, int endHour) {
     }
 }
 
-static BOOL qb_can_autovol_act(BOOL enabled, BOOL monitoring, const QBAlertTracker *tr, QBAudioEngine *eng) {
+static BOOL qb_eng_ready_for_autovol(BOOL enabled, BOOL monitoring, QBAudioEngine *eng) {
     return (enabled &&
             monitoring &&
-            tr->state != QBMonitorStateSnoozed &&
             eng.outputIsPlaying &&
             !eng.outputIsMuted &&
             !eng.outputIsHeadphones &&
@@ -540,7 +539,8 @@ static BOOL qb_can_autovol_act(BOOL enabled, BOOL monitoring, const QBAlertTrack
         qb_avg_push(&_rollingAvg, rawDBA, now);
     }
 
-    BOOL preCanAutoAct = qb_can_autovol_act(_autoVolumeEnabled, isMonitoringNow, &_tracker, _audioEngine);
+    BOOL engReady = qb_eng_ready_for_autovol(_autoVolumeEnabled, isMonitoringNow, _audioEngine);
+    BOOL preCanAutoAct = (engReady && _tracker.state != QBMonitorStateSnoozed);
     bool suppressWarning = qb_autovol_suppresses_warning(&_autoVol, preCanAutoAct ? true : false, now);
 
     qb_tracker_step_ex(&_tracker,
@@ -552,7 +552,7 @@ static BOOL qb_can_autovol_act(BOOL enabled, BOOL monitoring, const QBAlertTrack
                        permDenied,
                        suppressWarning);
 
-    BOOL canAutoAct = qb_can_autovol_act(_autoVolumeEnabled, isMonitoringNow, &_tracker, _audioEngine);
+    BOOL canAutoAct = (engReady && _tracker.state != QBMonitorStateSnoozed);
     float prevScalar = _audioEngine.outputVolumeScalar;
     float targetScalar = prevScalar;
     QBAutoVolAction volAction = qb_autovol_step(&_autoVol,

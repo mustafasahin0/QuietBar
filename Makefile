@@ -10,7 +10,7 @@ C_SRCS := src/QBAudioMath.c
 OBJC_SRCS := src/QBAudioEngine.m src/QBStatusDisplay.m src/QBPopover.m src/QBAlertBanner.m src/QBAppDelegate.m src/main.m
 HEADERS := src/QBAudioMath.h src/QBAudioEngine.h src/QBStatusDisplay.h src/QBPopover.h src/QBAlertBanner.h src/QBAppDelegate.h
 
-CFLAGS := -Oz -flto -fvisibility=hidden -fno-exceptions -Wall -Wextra -Werror -Wno-unused-parameter -mmacosx-version-min=13.0
+CFLAGS := -Oz -flto -fvisibility=hidden -fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Werror -Wno-unused-parameter -mmacosx-version-min=13.0
 OBJC_FLAGS := -fobjc-arc -fno-objc-exceptions
 TEST_CFLAGS := -Os -Wall -Wextra -Werror -Wno-unused-parameter -mmacosx-version-min=13.0
 LDFLAGS := -Wl,-dead_strip -Wl,-objc_stubs_small \
