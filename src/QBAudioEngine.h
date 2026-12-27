@@ -28,6 +28,8 @@ typedef NS_ENUM(NSInteger, QBStandbyReason) {
 @property (nonatomic, readonly) BOOL outputIsBuiltInSpeakers;
 @property (nonatomic, readonly) BOOL nearFieldCompActive;
 @property (nonatomic, readonly) BOOL canControlOutputVolume;
+@property (nonatomic, readonly) float outputVolumeScalar; // 0.0..1.0, or < 0 if unavailable
+@property (nonatomic, readonly) uint32_t outputDeviceID;
 @property (nonatomic, readonly) QBStandbyReason standbyReason;
 @property (nonatomic, readonly, copy) NSString *outputDeviceName;
 
@@ -37,6 +39,8 @@ typedef NS_ENUM(NSInteger, QBStandbyReason) {
 
 // Invoked on main queue whenever capture state, permission, or output status changes
 @property (nonatomic, copy, nullable) void (^onStateChanged)(void);
+// Invoked on main queue whenever cached output volume scalar changes via HAL listener
+@property (nonatomic, copy, nullable) void (^onOutputVolumeChanged)(void);
 
 - (void)start;
 - (void)stop;
@@ -53,6 +57,8 @@ typedef NS_ENUM(NSInteger, QBStandbyReason) {
 
 // Steps default output device volume down by `step` (e.g. 0.15f = 15%)
 - (BOOL)lowerOutputVolumeByStep:(float)step newVolumePercent:(int * _Nullable)outPercent;
+// Sets output scalar volume with pre-write external change detection (zero polling)
+- (BOOL)setVolumeScalar:(float)target expected:(float)expected actual:(float * _Nullable)outActual aborted:(BOOL * _Nullable)outAborted;
 - (int)currentOutputVolumePercent;
 
 @end

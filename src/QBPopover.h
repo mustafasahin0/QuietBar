@@ -27,6 +27,11 @@ typedef struct {
     int snoozeRemainingSec;
     int outputVolumePercent;
     bool canControlVolume;
+    bool autoVolumeEnabled;
+    bool autoVolumeDucking;
+    bool autoVolumeAtFloor;
+    bool autoVolumeManualPaused;
+    int autoVolumeCeilingPercent;
     bool nearFieldCompActive;
     bool launchAtLoginEnabled;
     bool launchAtLoginAvailable;
@@ -43,6 +48,7 @@ typedef struct {
 - (void)popoverDidCycleAvgWindow;
 - (void)popoverDidToggleMenuBarShowsAvg;
 - (void)popoverDidSetAlwaysOn:(BOOL)alwaysOn;
+- (void)popoverDidToggleAutoVolume;
 - (void)popoverDidToggleQuietHours;
 - (void)popoverDidCycleQuietStartHour;
 - (void)popoverDidCycleQuietEndHour;

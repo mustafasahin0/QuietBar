@@ -2,6 +2,16 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.1.0] - 2026-12-26
+
+### Added
+- **Dynamic Auto Volume (Auto-Lower + Gentle Restore)**: Optional 1-click **`Auto Volume`** toggle row in the popover (plus **`V`** shortcut and `quietbar://autovol/on|off|toggle` URL automation) that smoothly steps macOS speaker volume down (`-3%` to `-12%` per `1.0s` settling step, `5%` minimum floor) whenever room loudness stays above your active dBA limit (`0.75s` confirmation hold), and gently restores volume (`+3%` every `2.0s` after `5.0s` sustained quiet `≥ 6 dB` below limit) back toward — never above — your pre-ducked volume ceiling.
+- **Fallback-only HUD warning banner**: While Auto Volume is actively managing speaker volume, it adjusts quietly in the background (showing `Auto ↓ XX%` in the popover header and `↓ XX% / YY%` inline) and only falls back to the red floating "Too Loud" HUD banner if the output device lacks volume control, speakers are not playing in `Always On` mode, or loudness stays above limit after reaching the `5%` floor.
+- **Manual override respect & zero-overhead HAL listener**: Event-driven `kAudioDevicePropertyVolumeScalar` CoreAudio HAL listener + pre-write live check immediately adopts lower manual volume ceilings and yields for `10s` on manual volume raises — powered by a 48-byte pure-C state machine with **0 extra timers, 0 heap allocations, 0 extra frameworks, and `0.0%` standby CPU**.
+- Added comprehensive pure-C unit tests for dynamic ducking, settling cooldowns, hysteresis deadband, gentle ceiling-capped restore, manual override detection, floor fallback alerts, session resets, and `quietbar://autovol/...` URL parsing.
+
+**Assets**: `QuietBar-1.1.0-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.0.3] - 2026-12-20
 
 ### Fixed & Improved

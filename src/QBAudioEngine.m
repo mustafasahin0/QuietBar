@@ -111,11 +111,14 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
     BOOL _outputIsHeadphones;
     BOOL _outputIsBuiltInSpeakers;
     BOOL _canControlOutputVolume;
+    float _outputVolumeScalar;
     double _micInputGainDB;
     QBStandbyReason _standbyReason;
     NSString *_outputDeviceName;
 
     AudioObjectID _watchedOutputDevice;
+    BOOL _hasOutputVolListener;
+    AudioObjectPropertyElement _watchedVolElement;
     AudioObjectID _activeInputDevice;
     AudioDeviceIOProcID _ioProcID;
     QBHalaudioContext *_halCtx;
@@ -134,8 +137,13 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
 @synthesize outputIsHeadphones = _outputIsHeadphones;
 @synthesize outputIsBuiltInSpeakers = _outputIsBuiltInSpeakers;
 @synthesize canControlOutputVolume = _canControlOutputVolume;
+@synthesize outputVolumeScalar = _outputVolumeScalar;
 @synthesize standbyReason = _standbyReason;
 @synthesize outputDeviceName = _outputDeviceName;
+
+- (uint32_t)outputDeviceID {
+    return (uint32_t)_watchedOutputDevice;
+}
 
 - (BOOL)nearFieldCompActive {
     return _outputIsBuiltInSpeakers && _outputIsPlaying && !_outputIsMuted;
@@ -145,6 +153,7 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
     self = [super init];
     if (self) {
         _outputDeviceName = @"Speakers";
+        _outputVolumeScalar = -1.0f;
         _watchedOutputDevice = kAudioObjectUnknown;
         _activeInputDevice = kAudioObjectUnknown;
         _permissionStatus = [self refreshPermissionStatus];
@@ -321,24 +330,37 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
     _systemListenerBlock = nil;
 }
 
+static const AudioObjectPropertyAddress kQBWatchedOutAddrs[3] = {
+    { kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+    { kAudioDevicePropertyMute,                     kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
+    { kAudioDevicePropertyDataSource,               kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain }
+};
+
 - (void)removeOutputListeners {
     if (_watchedOutputDevice == kAudioObjectUnknown || !_outputListenerBlock) {
         _watchedOutputDevice = kAudioObjectUnknown;
         _outputListenerBlock = nil;
+        _hasOutputVolListener = NO;
         return;
     }
     AudioObjectID dev = _watchedOutputDevice;
     AudioObjectPropertyListenerBlock blk = _outputListenerBlock;
+    BOOL hadVol = _hasOutputVolListener;
+    AudioObjectPropertyElement volElem = _watchedVolElement;
     _watchedOutputDevice = kAudioObjectUnknown;
     _outputListenerBlock = nil;
+    _hasOutputVolListener = NO;
 
-    AudioObjectPropertyAddress addrs[3] = {
-        { kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
-        { kAudioDevicePropertyMute,                     kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
-        { kAudioDevicePropertyDataSource,               kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain }
-    };
     for (int i = 0; i < 3; i++) {
-        AudioObjectRemovePropertyListenerBlock(dev, &addrs[i], dispatch_get_main_queue(), blk);
+        AudioObjectRemovePropertyListenerBlock(dev, &kQBWatchedOutAddrs[i], dispatch_get_main_queue(), blk);
+    }
+    if (hadVol) {
+        AudioObjectPropertyAddress volAddr = {
+            kAudioDevicePropertyVolumeScalar,
+            kAudioObjectPropertyScopeOutput,
+            volElem
+        };
+        AudioObjectRemovePropertyListenerBlock(dev, &volAddr, dispatch_get_main_queue(), blk);
     }
 }
 
@@ -348,23 +370,50 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
 
     __weak typeof(self) weakSelf = self;
     _outputListenerBlock = ^(UInt32 inNumberAddresses, const AudioObjectPropertyAddress *inAddresses) {
-        (void)inNumberAddresses; (void)inAddresses;
         __strong typeof(weakSelf) s = weakSelf;
         if (!s || !s->_started) return;
+
+        // Fast path: volume-only notification (zero string allocations, zero capture re-evaluation)
+        BOOL volumeOnly = (inNumberAddresses > 0 && inAddresses != NULL);
+        for (UInt32 i = 0; i < inNumberAddresses && volumeOnly; i++) {
+            if (inAddresses[i].mSelector != kAudioDevicePropertyVolumeScalar) {
+                volumeOnly = NO;
+            }
+        }
+        if (volumeOnly) {
+            float scalar = -1.0f;
+            if (!qb_get_output_volume_scalar(s->_watchedOutputDevice, &scalar)) scalar = -1.0f;
+            if (fabsf(scalar - s->_outputVolumeScalar) > 0.0005f) {
+                s->_outputVolumeScalar = scalar;
+                if (s.onOutputVolumeChanged) s.onOutputVolumeChanged();
+            }
+            return;
+        }
+
         [s refreshOutputPropertiesForDevice:s->_watchedOutputDevice];
         [s evaluateCaptureStateImmediate:NO];
         if (s.onStateChanged) s.onStateChanged();
     };
     _watchedOutputDevice = dev;
 
-    AudioObjectPropertyAddress addrs[3] = {
-        { kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
-        { kAudioDevicePropertyMute,                     kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
-        { kAudioDevicePropertyDataSource,               kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain }
-    };
     for (int i = 0; i < 3; i++) {
-        if (AudioObjectHasProperty(dev, &addrs[i])) {
-            AudioObjectAddPropertyListenerBlock(dev, &addrs[i], dispatch_get_main_queue(), _outputListenerBlock);
+        if (AudioObjectHasProperty(dev, &kQBWatchedOutAddrs[i])) {
+            AudioObjectAddPropertyListenerBlock(dev, &kQBWatchedOutAddrs[i], dispatch_get_main_queue(), _outputListenerBlock);
+        }
+    }
+
+    static const AudioObjectPropertyElement kVolElems[2] = { kAudioObjectPropertyElementMain, 1 };
+    for (int i = 0; i < 2; i++) {
+        AudioObjectPropertyAddress volAddr = {
+            kAudioDevicePropertyVolumeScalar,
+            kAudioObjectPropertyScopeOutput,
+            kVolElems[i]
+        };
+        if (AudioObjectHasProperty(dev, &volAddr)) {
+            AudioObjectAddPropertyListenerBlock(dev, &volAddr, dispatch_get_main_queue(), _outputListenerBlock);
+            _hasOutputVolListener = YES;
+            _watchedVolElement = kVolElems[i];
+            break;
         }
     }
 }
@@ -459,6 +508,27 @@ static BOOL qb_device_is_muted(AudioObjectID dev) {
     return NO;
 }
 
+static BOOL qb_get_output_volume_scalar(AudioObjectID dev, float *outScalar) {
+    if (dev == kAudioObjectUnknown || !outScalar) return NO;
+    AudioObjectPropertyElement elems[3] = { kAudioObjectPropertyElementMain, 1, 2 };
+    for (int i = 0; i < 3; i++) {
+        AudioObjectPropertyAddress addr = {
+            kAudioDevicePropertyVolumeScalar,
+            kAudioObjectPropertyScopeOutput,
+            elems[i]
+        };
+        if (AudioObjectHasProperty(dev, &addr)) {
+            Float32 val = 0.0f;
+            UInt32 size = sizeof(val);
+            if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &val) == noErr) {
+                *outScalar = val;
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
 static BOOL qb_output_can_set_volume(AudioObjectID dev) {
     if (dev == kAudioObjectUnknown) return NO;
     AudioObjectPropertyElement elems[3] = { kAudioObjectPropertyElementMain, 1, 2 };
@@ -491,7 +561,9 @@ static BOOL qb_output_can_set_volume(AudioObjectID dev) {
         _outputIsPlaying = NO;
         _outputIsMuted = NO;
         _outputIsHeadphones = NO;
+        _outputIsBuiltInSpeakers = NO;
         _canControlOutputVolume = NO;
+        _outputVolumeScalar = -1.0f;
         _outputDeviceName = @"No Output";
         return;
     }
@@ -526,6 +598,8 @@ static BOOL qb_output_can_set_volume(AudioObjectID dev) {
     _outputIsHeadphones = qb_is_headphone_device(transport, dataSource, name.UTF8String);
     _outputIsBuiltInSpeakers = (transport == kAudioDeviceTransportTypeBuiltIn && !_outputIsHeadphones);
     _canControlOutputVolume = qb_output_can_set_volume(dev);
+    float volScalar = -1.0f;
+    _outputVolumeScalar = qb_get_output_volume_scalar(dev, &volScalar) ? volScalar : -1.0f;
     [self updateHalCalibrationOffset];
 }
 
@@ -869,40 +943,86 @@ notify:
 // Output Volume Control (Pure CoreAudio HAL, zero AudioToolbox)
 // -----------------------------------------------------------------------------
 
-static BOOL qb_get_output_volume_scalar(AudioObjectID dev, float *outScalar) {
-    if (dev == kAudioObjectUnknown || !outScalar) return NO;
-    AudioObjectPropertyElement elems[3] = { kAudioObjectPropertyElementMain, 1, 2 };
+static BOOL qb_set_output_volume_scalar(AudioObjectID dev, float target, float *outActual) {
+    if (dev == kAudioObjectUnknown || !isfinite(target)) return NO;
+    if (target < 0.0f) target = 0.0f;
+    if (target > 1.0f) target = 1.0f;
+
+    BOOL changed = NO;
+    static const AudioObjectPropertyElement kElems[3] = { kAudioObjectPropertyElementMain, 1, 2 };
     for (int i = 0; i < 3; i++) {
         AudioObjectPropertyAddress addr = {
             kAudioDevicePropertyVolumeScalar,
             kAudioObjectPropertyScopeOutput,
-            elems[i]
+            kElems[i]
         };
-        if (AudioObjectHasProperty(dev, &addr)) {
-            Float32 val = 0.0f;
-            UInt32 size = sizeof(val);
-            if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &val) == noErr) {
-                *outScalar = val;
-                return YES;
-            }
+        Boolean settable = false;
+        Float32 v = target;
+        if (AudioObjectHasProperty(dev, &addr) &&
+            AudioObjectIsPropertySettable(dev, &addr, &settable) == noErr &&
+            settable &&
+            AudioObjectSetPropertyData(dev, &addr, 0, NULL, sizeof(v), &v) == noErr) {
+            changed = YES;
+            if (i == 0) break; // Main scalar set; no need to write per-channel L/R
         }
     }
-    return NO;
+
+    if (changed) {
+        float actual = target;
+        (void)qb_get_output_volume_scalar(dev, &actual);
+        if (outActual) *outActual = actual;
+    }
+    return changed;
 }
 
 - (int)currentOutputVolumePercent {
-    AudioObjectID dev = qb_default_device(kAudioHardwarePropertyDefaultOutputDevice);
-    float scalar = 0.0f;
-    if (!qb_get_output_volume_scalar(dev, &scalar)) return -1;
+    AudioObjectID dev = (_watchedOutputDevice != kAudioObjectUnknown)
+        ? _watchedOutputDevice
+        : qb_default_device(kAudioHardwarePropertyDefaultOutputDevice);
+    float scalar = -1.0f;
+    if (!qb_get_output_volume_scalar(dev, &scalar)) {
+        _outputVolumeScalar = -1.0f;
+        return -1;
+    }
+    _outputVolumeScalar = scalar;
     int pct = (int)lroundf(scalar * 100.0f);
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
-    return pct;
+    return (pct < 0) ? 0 : ((pct > 100) ? 100 : pct);
+}
+
+- (BOOL)setVolumeScalar:(float)target expected:(float)expected actual:(float * _Nullable)outActual aborted:(BOOL * _Nullable)outAborted {
+    if (outAborted) *outAborted = NO;
+    AudioObjectID dev = (_watchedOutputDevice != kAudioObjectUnknown)
+        ? _watchedOutputDevice
+        : qb_default_device(kAudioHardwarePropertyDefaultOutputDevice);
+    if (dev == kAudioObjectUnknown) return NO;
+
+    float live = -1.0f;
+    if (!qb_get_output_volume_scalar(dev, &live)) {
+        _outputVolumeScalar = -1.0f;
+        return NO;
+    }
+
+    if (expected >= 0.0f && fabsf(live - expected) > kQBAutoVolExternalDeltaEps) {
+        _outputVolumeScalar = live;
+        if (outActual) *outActual = live;
+        if (outAborted) *outAborted = YES;
+        return NO;
+    }
+
+    float actual = target;
+    BOOL changed = qb_set_output_volume_scalar(dev, target, &actual);
+    if (changed) {
+        _outputVolumeScalar = actual;
+        if (outActual) *outActual = actual;
+    }
+    return changed;
 }
 
 - (BOOL)lowerOutputVolumeByStep:(float)step newVolumePercent:(int * _Nullable)outPercent {
     if (step <= 0.0f) step = 0.15f;
-    AudioObjectID dev = qb_default_device(kAudioHardwarePropertyDefaultOutputDevice);
+    AudioObjectID dev = (_watchedOutputDevice != kAudioObjectUnknown)
+        ? _watchedOutputDevice
+        : qb_default_device(kAudioHardwarePropertyDefaultOutputDevice);
     if (dev == kAudioObjectUnknown) return NO;
 
     float cur = 0.0f;
@@ -915,44 +1035,13 @@ static BOOL qb_get_output_volume_scalar(AudioObjectID dev, float *outScalar) {
         next = 0.0f;
     }
 
-    BOOL changed = NO;
-    AudioObjectPropertyAddress mainAddr = {
-        kAudioDevicePropertyVolumeScalar,
-        kAudioObjectPropertyScopeOutput,
-        kAudioObjectPropertyElementMain
-    };
-    Boolean settable = false;
-    if (AudioObjectHasProperty(dev, &mainAddr) &&
-        AudioObjectIsPropertySettable(dev, &mainAddr, &settable) == noErr &&
-        settable) {
-        Float32 v = next;
-        if (AudioObjectSetPropertyData(dev, &mainAddr, 0, NULL, sizeof(v), &v) == noErr) {
-            changed = YES;
+    float actual = next;
+    BOOL changed = qb_set_output_volume_scalar(dev, next, &actual);
+    if (changed) {
+        _outputVolumeScalar = actual;
+        if (outPercent) {
+            *outPercent = (int)lroundf(actual * 100.0f);
         }
-    }
-
-    if (!changed) {
-        // MacBook Pro Speakers commonly expose per-channel Left (1) & Right (2) scalar volume
-        for (AudioObjectPropertyElement ch = 1; ch <= 2; ch++) {
-            AudioObjectPropertyAddress chAddr = {
-                kAudioDevicePropertyVolumeScalar,
-                kAudioObjectPropertyScopeOutput,
-                ch
-            };
-            Boolean chSettable = false;
-            if (AudioObjectHasProperty(dev, &chAddr) &&
-                AudioObjectIsPropertySettable(dev, &chAddr, &chSettable) == noErr &&
-                chSettable) {
-                Float32 v = next;
-                if (AudioObjectSetPropertyData(dev, &chAddr, 0, NULL, sizeof(v), &v) == noErr) {
-                    changed = YES;
-                }
-            }
-        }
-    }
-
-    if (changed && outPercent) {
-        *outPercent = (int)lroundf(next * 100.0f);
     }
     return changed;
 }

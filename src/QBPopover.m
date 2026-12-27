@@ -23,6 +23,7 @@ enum {
     kQBHitPresetNight  = 10,
     kQBHitPresetApt    = 11,
     kQBHitPresetDay    = 12,
+    kQBHitAutoVol      = 15,
     kQBHitModeAuto     = 20,
     kQBHitModeAlways   = 21,
     kQBHitQuietToggle  = 30,
@@ -34,24 +35,26 @@ enum {
     kQBHitUpdate       = 50
 };
 
-static const NSRect kLowerVolRect    = {{186.0, 277.0}, {24.0, 24.0}};
-static const NSRect kSnoozeBtnRect   = {{214.0, 277.0}, {24.0, 24.0}};
-static const NSRect kQuitBtnRect     = {{242.0, 277.0}, {24.0, 24.0}};
+static const NSRect kLowerVolRect    = {{186.0, 309.0}, {24.0, 24.0}};
+static const NSRect kSnoozeBtnRect   = {{214.0, 309.0}, {24.0, 24.0}};
+static const NSRect kQuitBtnRect     = {{242.0, 309.0}, {24.0, 24.0}};
 
-static const NSRect kMeterBarRect    = {{12.0,  254.0}, {252.0, 10.0}};
-static const NSRect kPermBtnRect     = {{12.0,  248.0}, {252.0, 24.0}};
+static const NSRect kMeterBarRect    = {{12.0,  286.0}, {252.0, 10.0}};
+static const NSRect kPermBtnRect     = {{12.0,  280.0}, {252.0, 24.0}};
 
-static const NSRect kAvgWindowRect   = {{12.0,  222.0}, {160.0, 24.0}};
-static const NSRect kBarSourceRect   = {{178.0, 222.0}, {86.0,  24.0}};
+static const NSRect kAvgWindowRect   = {{12.0,  254.0}, {160.0, 24.0}};
+static const NSRect kBarSourceRect   = {{178.0, 254.0}, {86.0,  24.0}};
 
-static const NSRect kSliderHitRect   = {{10.0,  188.0}, {256.0, 18.0}};
-static const NSRect kSliderTrackRect = {{12.0,  195.0}, {252.0, 4.0}};
+static const NSRect kSliderHitRect   = {{10.0,  220.0}, {256.0, 18.0}};
+static const NSRect kSliderTrackRect = {{12.0,  227.0}, {252.0, 4.0}};
 
 static const NSRect kPresetRects[3] = {
-    {{12.0,  160.0}, {80.0, 24.0}},
-    {{98.0,  160.0}, {80.0, 24.0}},
-    {{184.0, 160.0}, {80.0, 24.0}}
+    {{12.0,  192.0}, {80.0, 24.0}},
+    {{98.0,  192.0}, {80.0, 24.0}},
+    {{184.0, 192.0}, {80.0, 24.0}}
 };
+
+static const NSRect kAutoVolRect     = {{12.0,  158.0}, {252.0, 24.0}};
 
 static const NSRect kModeAutoRect    = {{12.0,  126.0}, {126.0, 24.0}};
 static const NSRect kModeAlwaysRect  = {{138.0, 126.0}, {126.0, 24.0}};
@@ -86,7 +89,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         _snap.menuBarShowsAvg = true;
         _snap.quietStartHour = kQBDefaultQuietStartHr;
         _snap.quietEndHour = kQBDefaultQuietEndHr;
-        strlcpy(_snap.versionText, "v1.0.3", sizeof(_snap.versionText));
+        strlcpy(_snap.versionText, "v1.1.0", sizeof(_snap.versionText));
     }
     return self;
 }
@@ -135,6 +138,11 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                  (snap->snoozeRemainingSec / 30) == (_snap.snoozeRemainingSec / 30) &&
                  snap->outputVolumePercent == _snap.outputVolumePercent &&
                  snap->canControlVolume == _snap.canControlVolume &&
+                 snap->autoVolumeEnabled == _snap.autoVolumeEnabled &&
+                 snap->autoVolumeDucking == _snap.autoVolumeDucking &&
+                 snap->autoVolumeAtFloor == _snap.autoVolumeAtFloor &&
+                 snap->autoVolumeManualPaused == _snap.autoVolumeManualPaused &&
+                 snap->autoVolumeCeilingPercent == _snap.autoVolumeCeilingPercent &&
                  snap->nearFieldCompActive == _snap.nearFieldCompActive &&
                  snap->launchAtLoginEnabled == _snap.launchAtLoginEnabled &&
                  snap->launchAtLoginAvailable == _snap.launchAtLoginAvailable &&
@@ -235,6 +243,24 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     CGContextAddPath(ctx, p);
     CGContextStrokePath(ctx);
     CGPathRelease(p);
+}
+
+- (void)drawSwitchInRect:(NSRect)swRect on:(BOOL)on avail:(BOOL)avail onCol:(CGColorRef)onCol white:(CGColorRef)white dark:(BOOL)isDark ctx:(CGContextRef)ctx {
+    if (on) {
+        CGContextSetFillColorWithColor(ctx, onCol);
+    } else {
+        CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
+                                 avail ? (isDark ? 0.22 : 0.18) : (isDark ? 0.10 : 0.08));
+    }
+    [self fillRoundedRect:swRect radius:7.0 inContext:ctx];
+
+    CGFloat knobCX = on ? (NSMaxX(swRect) - 7.0) : (NSMinX(swRect) + 7.0);
+    CGContextSaveGState(ctx);
+    CGContextSetAlpha(ctx, avail ? 0.96 : 0.45);
+    CGContextSetFillColorWithColor(ctx, white);
+    CGContextAddArc(ctx, knobCX, NSMidY(swRect), 5.0, 0, 2.0 * M_PI, 0);
+    CGContextFillPath(ctx);
+    CGContextRestoreGState(ctx);
 }
 
 - (void)drawSpeakerDownIcon:(CGContextRef)ctx center:(CGPoint)c color:(CGColorRef)color {
@@ -398,7 +424,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     else if (_snap.monitorState == QBMonitorStateElevated) dbColor = amberCG;
     else if (!_snap.hasReading) dbColor = mutedFG;
 
-    [self drawText:dbBuf atPoint:NSMakePoint(12.0, 282.0) font:ctBig color:dbColor inContext:ctx];
+    [self drawText:dbBuf atPoint:NSMakePoint(12.0, 314.0) font:ctBig color:dbColor inContext:ctx];
 
     // Status pill right next to readout
     char statusBuf[28];
@@ -426,10 +452,21 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         } else {
             strlcpy(statusBuf, "Standby", sizeof(statusBuf));
         }
+    } else if (_snap.autoVolumeEnabled && _snap.autoVolumeDucking && _snap.outputVolumePercent >= 0) {
+        snprintf(statusBuf, sizeof(statusBuf), "Auto \xE2\x86\x93 %d%%", _snap.outputVolumePercent);
+        badgeTint = blueCG;
+        badgeAlpha = 0.22;
     } else if (_snap.monitorState == QBMonitorStateElevated) {
-        strlcpy(statusBuf, "Rising", sizeof(statusBuf));
-        badgeTint = amberCG;
-        badgeAlpha = 0.20;
+        if (_snap.autoVolumeEnabled && _snap.canControlVolume &&
+            !_snap.autoVolumeAtFloor && !_snap.autoVolumeManualPaused) {
+            strlcpy(statusBuf, "Auto Vol", sizeof(statusBuf));
+            badgeTint = blueCG;
+            badgeAlpha = 0.20;
+        } else {
+            strlcpy(statusBuf, "Rising", sizeof(statusBuf));
+            badgeTint = amberCG;
+            badgeAlpha = 0.20;
+        }
     } else {
         strlcpy(statusBuf, _snap.alwaysOnMode ? "Always On" : "Listening", sizeof(statusBuf));
         badgeTint = greenCG;
@@ -438,7 +475,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
 
     CGFloat stW = [self measureText:statusBuf font:ctBold] + 14.0;
     if (stW > 98.0) stW = 98.0;
-    NSRect statusRect = NSMakeRect(80.0, 279.0, stW, 19.0);
+    NSRect statusRect = NSMakeRect(80.0, 311.0, stW, 19.0);
     CGContextSaveGState(ctx);
     CGContextSetAlpha(ctx, badgeAlpha);
     CGContextSetFillColorWithColor(ctx, badgeTint);
@@ -590,7 +627,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         limTitle = "Noise Limit";
         limTitleCol = secFG;
     }
-    [self drawText:limTitle atPoint:NSMakePoint(12.0, 207.0) font:ctPill color:limTitleCol inContext:ctx];
+    [self drawText:limTitle atPoint:NSMakePoint(12.0, 239.0) font:ctPill color:limTitleCol inContext:ctx];
 
     char limVal[24];
     if ((_snap.quietHoursActiveNow || _snap.nightOverrideActive) &&
@@ -600,7 +637,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         snprintf(limVal, sizeof(limVal), "%d dB", _snap.activeThresholdDB);
     }
     CGFloat lvW = [self measureText:limVal font:ctBold];
-    [self drawText:limVal atPoint:NSMakePoint(264.0 - lvW, 207.0) font:ctBold color:fg inContext:ctx];
+    [self drawText:limVal atPoint:NSMakePoint(264.0 - lvW, 239.0) font:ctBold color:fg inContext:ctx];
 
     // Slider track & fill (synced to activeThresholdDB, indigo during Night enforcement)
     CGColorRef activeAccent = _snap.quietHoursActiveNow ? indigoCG : blueCG;
@@ -669,6 +706,71 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
                           font:(selected ? ctBold : ctPill)
                          color:(selected ? activeAccent : (hovered ? fg : secFG))
                      inContext:ctx];
+    }
+
+    // 5b. Dedicated Auto Volume Toggle Row (Auto-Lower + Gentle Restore)
+    {
+        BOOL avOn = _snap.autoVolumeEnabled;
+        BOOL avHov = (_hoveredHit == kQBHitAutoVol);
+        if (avOn && _snap.autoVolumeDucking) {
+            CGContextSaveGState(ctx);
+            CGContextSetAlpha(ctx, isDark ? 0.20 : 0.13);
+            CGContextSetFillColorWithColor(ctx, blueCG);
+            [self fillRoundedRect:kAutoVolRect radius:6.5 inContext:ctx];
+            CGContextRestoreGState(ctx);
+        } else {
+            CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
+                                     avHov ? (isDark ? 0.13 : 0.09) : (isDark ? 0.07 : 0.05));
+            [self fillRoundedRect:kAutoVolRect radius:6.5 inContext:ctx];
+        }
+
+        CGFloat capH = CTFontGetCapHeight(ctPill);
+        CGFloat textY = kAutoVolRect.origin.y + floor((kAutoVolRect.size.height - capH) * 0.5) + 0.5;
+        [self drawText:"Auto Volume"
+               atPoint:NSMakePoint(kAutoVolRect.origin.x + 10.0, textY)
+                  font:(avOn ? ctBold : ctPill)
+                 color:((avOn || avHov) ? fg : secFG)
+             inContext:ctx];
+
+        CGFloat swW = 26.0, swH = 14.0;
+        NSRect swRect = NSMakeRect(NSMaxX(kAutoVolRect) - 10.0 - swW,
+                                   kAutoVolRect.origin.y + (kAutoVolRect.size.height - swH) * 0.5,
+                                   swW, swH);
+
+        if (avOn) {
+            char avStatus[24] = {0};
+            CGColorRef avCol = secFG;
+            CTFontRef avFont = ctSmall;
+            if (!_snap.canControlVolume) {
+                strlcpy(avStatus, "No Vol Ctrl", sizeof(avStatus));
+                avCol = mutedFG;
+            } else if (_snap.autoVolumeAtFloor) {
+                strlcpy(avStatus, "Floor 5%", sizeof(avStatus));
+                avCol = amberCG;
+                avFont = ctBold;
+            } else if (_snap.autoVolumeManualPaused) {
+                strlcpy(avStatus, "Paused", sizeof(avStatus));
+                avCol = amberCG;
+                avFont = ctPill;
+            } else if (_snap.autoVolumeDucking && _snap.outputVolumePercent >= 0 && _snap.autoVolumeCeilingPercent > 0) {
+                snprintf(avStatus, sizeof(avStatus), "\xE2\x86\x93 %d%% / %d%%",
+                         _snap.outputVolumePercent, _snap.autoVolumeCeilingPercent);
+                avCol = blueCG;
+                avFont = ctBold;
+            }
+            if (avStatus[0]) {
+                CGFloat swTextW = [self measureText:avStatus font:avFont];
+                CGFloat stCapH = CTFontGetCapHeight(avFont);
+                CGFloat stY = kAutoVolRect.origin.y + floor((kAutoVolRect.size.height - stCapH) * 0.5) + 0.5;
+                [self drawText:avStatus
+                       atPoint:NSMakePoint(NSMinX(swRect) - 8.0 - swTextW, stY)
+                          font:avFont
+                         color:avCol
+                     inContext:ctx];
+            }
+        }
+
+        [self drawSwitchInRect:swRect on:avOn avail:YES onCol:(_snap.autoVolumeDucking ? blueCG : greenCG) white:whiteCG dark:isDark ctx:ctx];
     }
 
     // 6. Monitor Mode Segmented Pill (Auto vs Always On)
@@ -781,21 +883,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
             NSRect swRect = NSMakeRect(NSMaxX(kLoginRect) - 10.0 - swW,
                                        kLoginRect.origin.y + (kLoginRect.size.height - swH) * 0.5,
                                        swW, swH);
-            if (loginOn) {
-                CGContextSetFillColorWithColor(ctx, greenCG);
-            } else {
-                CGContextSetRGBFillColor(ctx, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0, isDark ? 1.0 : 0.0,
-                                         _snap.launchAtLoginAvailable ? (isDark ? 0.22 : 0.18) : (isDark ? 0.10 : 0.08));
-            }
-            [self fillRoundedRect:swRect radius:7.0 inContext:ctx];
-
-            CGFloat knobCX = loginOn ? (NSMaxX(swRect) - 7.0) : (NSMinX(swRect) + 7.0);
-            CGContextSaveGState(ctx);
-            CGContextSetAlpha(ctx, _snap.launchAtLoginAvailable ? 0.96 : 0.45);
-            CGContextSetFillColorWithColor(ctx, whiteCG);
-            CGContextAddArc(ctx, knobCX, NSMidY(swRect), 5.0, 0, 2.0 * M_PI, 0);
-            CGContextFillPath(ctx);
-            CGContextRestoreGState(ctx);
+            [self drawSwitchInRect:swRect on:loginOn avail:_snap.launchAtLoginAvailable onCol:greenCG white:whiteCG dark:isDark ctx:ctx];
         }
     }
 
@@ -823,6 +911,21 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         snprintf(hintBuf, sizeof(hintBuf), "Resume %d dB Night limit", kQBPresetNightDB);
     } else if ((_hoveredHit == kQBHitPresetApt || _hoveredHit == kQBHitPresetDay) && _snap.quietHoursActiveNow) {
         strlcpy(hintBuf, "Override Night for tonight", sizeof(hintBuf));
+    } else if (_hoveredHit == kQBHitAutoVol) {
+        if (!_snap.autoVolumeEnabled) {
+            strlcpy(hintBuf, "Auto-lower loud audio & restore", sizeof(hintBuf));
+        } else if (!_snap.canControlVolume) {
+            strlcpy(hintBuf, "No output volume control", sizeof(hintBuf));
+        } else if (_snap.autoVolumeManualPaused) {
+            strlcpy(hintBuf, "Paused after manual volume raise", sizeof(hintBuf));
+        } else if (_snap.autoVolumeAtFloor) {
+            strlcpy(hintBuf, "At 5% floor \xC2\xB7 banner fallback", sizeof(hintBuf));
+        } else if (_snap.autoVolumeDucking && _snap.outputVolumePercent >= 0 && _snap.autoVolumeCeilingPercent > 0) {
+            snprintf(hintBuf, sizeof(hintBuf), "Ducked %d%% \xC2\xB7 restores to %d%%",
+                     _snap.outputVolumePercent, _snap.autoVolumeCeilingPercent);
+        } else {
+            snprintf(hintBuf, sizeof(hintBuf), "Auto-lowering above %d dB", _snap.activeThresholdDB);
+        }
     } else if (_hoveredHit == kQBHitModeAuto) {
         strlcpy(hintBuf, "0% CPU standby when silent/headphones", sizeof(hintBuf));
     } else if (_hoveredHit == kQBHitModeAlways) {
@@ -914,6 +1017,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     for (int i = 0; i < 3; i++) {
         if (NSPointInRect(pt, kPresetRects[i])) return kQBHitPresetNight + i;
     }
+    if (NSPointInRect(pt, kAutoVolRect)) return kQBHitAutoVol;
     if (NSPointInRect(pt, kModeAutoRect)) return kQBHitModeAuto;
     if (NSPointInRect(pt, kModeAlwaysRect)) return kQBHitModeAlways;
     if (NSPointInRect(pt, kQuietToggleRect)) return kQBHitQuietToggle;
@@ -994,6 +1098,9 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
             break;
         case kQBHitPresetDay:
             [self.delegate popoverDidSelectPresetDB:kQBPresetDaytimeDB];
+            break;
+        case kQBHitAutoVol:
+            [self.delegate popoverDidToggleAutoVolume];
             break;
         case kQBHitModeAuto:
             [self.delegate popoverDidSetAlwaysOn:NO];
@@ -1091,6 +1198,10 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
     }
     if ([chars isEqualToString:@"l"]) {
         if (_snap.launchAtLoginAvailable) [self.delegate popoverDidToggleLaunchAtLogin];
+        return;
+    }
+    if ([chars isEqualToString:@"v"]) {
+        [self.delegate popoverDidToggleAutoVolume];
         return;
     }
     if ([chars isEqualToString:@"1"]) {

@@ -257,6 +257,18 @@ void qb_tracker_step(QBAlertTracker *t,
                      int activeLimitDB,
                      bool isMonitoring,
                      bool isPermissionDenied) {
+    qb_tracker_step_ex(t, rawDBA, dtSec, nowMonotonic, activeLimitDB,
+                       isMonitoring, isPermissionDenied, false);
+}
+
+void qb_tracker_step_ex(QBAlertTracker *t,
+                        double rawDBA,
+                        double dtSec,
+                        double nowMonotonic,
+                        int activeLimitDB,
+                        bool isMonitoring,
+                        bool isPermissionDenied,
+                        bool suppressWarning) {
     if (!t) return;
     t->warningJustTriggered = false;
     t->warningJustCleared = false;
@@ -316,6 +328,20 @@ void qb_tracker_step(QBAlertTracker *t,
     }
 
     double limit = (double)qb_clamp_threshold_db(activeLimitDB);
+
+    if (suppressWarning) {
+        if (t->state == QBMonitorStateWarning) {
+            t->warningJustCleared = true;
+        }
+        if (t->cooldownUntilMonotonic > 0.0 && nowMonotonic >= t->cooldownUntilMonotonic) {
+            t->cooldownUntilMonotonic = 0.0;
+        }
+        t->aboveHoldSec = 0.0;
+        t->belowClearSec = 0.0;
+        t->sustainedWarningSec = 0.0;
+        t->state = (t->slowDBA >= limit) ? QBMonitorStateElevated : QBMonitorStateQuiet;
+        return;
+    }
 
     if (t->state == QBMonitorStateWarning) {
         t->sustainedWarningSec += dtSec;
@@ -405,6 +431,211 @@ int qb_tracker_snooze_remaining_sec(const QBAlertTracker *t, double nowMonotonic
     if (!t || t->snoozeUntilMonotonic <= nowMonotonic) return 0;
     double rem = t->snoozeUntilMonotonic - nowMonotonic;
     return (int)ceil(rem);
+}
+
+// -----------------------------------------------------------------------------
+// Dynamic Auto Volume Controller (Auto-Lower + Gentle Restore)
+// -----------------------------------------------------------------------------
+
+static float qb_clamp_vol_scalar(float v) {
+    if (!isfinite(v) || v < 0.0f) return 0.0f;
+    if (v > 1.0f) return 1.0f;
+    return v;
+}
+
+void qb_autovol_init(QBAutoVolumeController *c) {
+    qb_autovol_reset_session(c);
+}
+
+void qb_autovol_reset_session(QBAutoVolumeController *c) {
+    if (!c) return;
+    memset(c, 0, sizeof(*c));
+}
+
+void qb_autovol_note_app_volume(QBAutoVolumeController *c, float actualScalar) {
+    if (!c || !isfinite(actualScalar) || actualScalar < 0.0f) return;
+    float s = qb_clamp_vol_scalar(actualScalar);
+    c->lastSetScalar = s;
+    c->hasLastSet = true;
+    if (c->hasCeiling) {
+        float floorScalar = (c->ceilingScalar < kQBAutoVolFloorScalar)
+            ? c->ceilingScalar
+            : kQBAutoVolFloorScalar;
+        if (s <= floorScalar + 0.005f) c->atFloor = true;
+        if (c->isDucking && s >= c->ceilingScalar - 0.005f) c->isDucking = false;
+    }
+}
+
+void qb_autovol_note_manual_lower(QBAutoVolumeController *c, float actualScalar) {
+    qb_autovol_handle_external_volume(c, actualScalar, actualScalar, 0.0);
+}
+
+void qb_autovol_handle_external_volume(QBAutoVolumeController *c,
+                                       float prevExpectedScalar,
+                                       float liveScalar,
+                                       double nowMonotonic) {
+    if (!c || !isfinite(liveScalar) || liveScalar < 0.0f) return;
+    float s = qb_clamp_vol_scalar(liveScalar);
+    float prev = isfinite(prevExpectedScalar) ? qb_clamp_vol_scalar(prevExpectedScalar) : s;
+    c->lastSetScalar = s;
+    c->ceilingScalar = s;
+    c->hasLastSet = true;
+    c->hasCeiling = true;
+    c->isDucking = false;
+    c->atFloor = false;
+    c->overHoldSec = 0.0;
+    c->quietHoldSec = 0.0;
+    c->nextAdjustMonotonic = 0.0;
+    if (s > prev + kQBAutoVolExternalDeltaEps) {
+        c->manualPauseUntilMonotonic = nowMonotonic + kQBAutoVolManualPauseSec;
+    } else {
+        c->manualPauseUntilMonotonic = 0.0;
+    }
+}
+
+bool qb_autovol_is_manual_paused(const QBAutoVolumeController *c, double nowMonotonic) {
+    return (c && c->manualPauseUntilMonotonic > nowMonotonic);
+}
+
+bool qb_autovol_suppresses_warning(const QBAutoVolumeController *c,
+                                   bool canAct,
+                                   double nowMonotonic) {
+    (void)nowMonotonic;
+    if (!c || !canAct) return false;
+    return !c->atFloor;
+}
+
+QBAutoVolAction qb_autovol_step(QBAutoVolumeController *c,
+                                double fastDBA,
+                                double slowDBA,
+                                double dtSec,
+                                double nowMonotonic,
+                                int activeLimitDB,
+                                bool canAct,
+                                float currentVolScalar,
+                                float *outTargetScalar) {
+    if (outTargetScalar) *outTargetScalar = currentVolScalar;
+    if (!c) return QBAutoVolActionNone;
+
+    if (!isfinite(dtSec) || dtSec < 0.0) dtSec = 0.0;
+    if (dtSec > 2.0) dtSec = 2.0;
+
+    if (!canAct || !isfinite(currentVolScalar) || currentVolScalar < 0.0f) {
+        qb_autovol_reset_session(c);
+        return QBAutoVolActionNone;
+    }
+    currentVolScalar = qb_clamp_vol_scalar(currentVolScalar);
+    if (outTargetScalar) *outTargetScalar = currentVolScalar;
+
+    // 1. Detect external manual OS volume adjustments (F11 / F12 / Control Center)
+    if (c->hasLastSet) {
+        float diff = currentVolScalar - c->lastSetScalar;
+        if (fabsf(diff) > kQBAutoVolExternalDeltaEps) {
+            qb_autovol_handle_external_volume(c, c->lastSetScalar, currentVolScalar, nowMonotonic);
+            return QBAutoVolActionNone;
+        }
+    } else {
+        c->lastSetScalar = currentVolScalar;
+        c->hasLastSet = true;
+    }
+
+    // 2. Respect brief manual-raise grace pause
+    if (c->manualPauseUntilMonotonic > 0.0) {
+        if (nowMonotonic < c->manualPauseUntilMonotonic) {
+            c->overHoldSec = 0.0;
+            c->quietHoldSec = 0.0;
+            return QBAutoVolActionNone;
+        }
+        c->manualPauseUntilMonotonic = 0.0;
+    }
+
+    if (!isfinite(fastDBA)) fastDBA = kQBMinDisplayDBA;
+    if (!isfinite(slowDBA)) slowDBA = kQBMinDisplayDBA;
+    double limit = (double)qb_clamp_threshold_db(activeLimitDB);
+
+    // 3. Above active limit: confirm for 0.75s then proportionally step down every 1.0s
+    if (slowDBA >= limit) {
+        c->quietHoldSec = 0.0;
+        c->overHoldSec += dtSec;
+        if (c->overHoldSec > kQBAutoVolAttackHoldSec) {
+            c->overHoldSec = kQBAutoVolAttackHoldSec;
+        }
+
+        if (c->overHoldSec >= kQBAutoVolAttackHoldSec &&
+            nowMonotonic >= c->nextAdjustMonotonic) {
+            if (!c->hasCeiling) {
+                c->ceilingScalar = currentVolScalar;
+                c->hasCeiling = true;
+            }
+            float floorScalar = (c->ceilingScalar < kQBAutoVolFloorScalar)
+                ? c->ceilingScalar
+                : kQBAutoVolFloorScalar;
+
+            if (currentVolScalar <= floorScalar + 0.005f) {
+                c->atFloor = true;
+                return QBAutoVolActionNone;
+            }
+
+            double excessDB = slowDBA - (limit - kQBAutoVolTargetMarginDB);
+            if (excessDB < 1.0) excessDB = 1.0;
+            float step = (float)(excessDB * (double)kQBAutoVolDownGainPerDB);
+            if (step < kQBAutoVolMinDownStep) step = kQBAutoVolMinDownStep;
+            if (step > kQBAutoVolMaxDownStep) step = kQBAutoVolMaxDownStep;
+
+            float target = currentVolScalar - step;
+            if (target < floorScalar) target = floorScalar;
+
+            if (currentVolScalar - target < 0.005f) {
+                c->atFloor = true;
+                return QBAutoVolActionNone;
+            }
+
+            c->isDucking = true;
+            c->atFloor = (target <= floorScalar + 0.005f);
+            c->lastSetScalar = target;
+            c->nextAdjustMonotonic = nowMonotonic + kQBAutoVolDownCooldownSec;
+            if (outTargetScalar) *outTargetScalar = target;
+            return QBAutoVolActionLower;
+        }
+        return QBAutoVolActionNone;
+    }
+
+    // 4. Below active limit: decay attack timer and gently restore when safely quiet
+    c->overHoldSec -= dtSec * 1.5;
+    if (c->overHoldSec < 0.0) c->overHoldSec = 0.0;
+
+    if (slowDBA <= (limit - kQBAutoVolRestoreHysteresisDB) &&
+        fastDBA <= (limit - kQBAutoVolRestoreFastMarginDB)) {
+        c->atFloor = false;
+        if (c->isDucking && c->hasCeiling) {
+            if (currentVolScalar >= c->ceilingScalar - 0.005f) {
+                c->isDucking = false;
+                c->quietHoldSec = 0.0;
+                return QBAutoVolActionNone;
+            }
+            c->quietHoldSec += dtSec;
+            if (c->quietHoldSec >= kQBAutoVolRestoreHoldSec &&
+                nowMonotonic >= c->nextAdjustMonotonic) {
+                float target = currentVolScalar + kQBAutoVolUpStep;
+                if (target >= c->ceilingScalar - 0.005f) {
+                    target = c->ceilingScalar;
+                    c->isDucking = false;
+                }
+                c->lastSetScalar = target;
+                c->nextAdjustMonotonic = nowMonotonic + kQBAutoVolUpCooldownSec;
+                if (outTargetScalar) *outTargetScalar = target;
+                return QBAutoVolActionRestore;
+            }
+        }
+    } else {
+        // Hysteresis deadband [limit - 6 dB, limit): hold steady to prevent hunting
+        c->quietHoldSec = 0.0;
+        if (slowDBA <= (limit - kQBClearHysteresisDB)) {
+            c->atFloor = false;
+        }
+    }
+
+    return QBAutoVolActionNone;
 }
 
 // -----------------------------------------------------------------------------
@@ -912,6 +1143,16 @@ bool qb_parse_url_command(const char *urlStr, QBURLAction *outAction, int *outVa
         else return false;
         if (outAction) *outAction = QBURLActionSetBarSource;
         if (outValue) *outValue = src;
+        return true;
+    }
+    if (strcasecmp(cmd, "autovol") == 0) {
+        int mode = -1;
+        if (strcasecmp(arg, "off") == 0) mode = 0;
+        else if (strcasecmp(arg, "on") == 0) mode = 1;
+        else if (strcasecmp(arg, "toggle") == 0) mode = 2;
+        else return false;
+        if (outAction) *outAction = QBURLActionSetAutoVol;
+        if (outValue) *outValue = mode;
         return true;
     }
 

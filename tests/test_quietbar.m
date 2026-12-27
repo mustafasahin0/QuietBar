@@ -428,6 +428,12 @@ static void test_formatting_url_and_lock(void) {
     EXPECT_EQ_INT(act, QBURLActionSetBarSource); EXPECT_EQ_INT(val, 1);
     EXPECT_TRUE(qb_parse_url_command("quietbar://bar/live", &act, &val));
     EXPECT_EQ_INT(act, QBURLActionSetBarSource); EXPECT_EQ_INT(val, 0);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://autovol/on", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetAutoVol); EXPECT_EQ_INT(val, 1);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://autovol/off", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetAutoVol); EXPECT_EQ_INT(val, 0);
+    EXPECT_TRUE(qb_parse_url_command("quietbar://autovol/toggle", &act, &val));
+    EXPECT_EQ_INT(act, QBURLActionSetAutoVol); EXPECT_EQ_INT(val, 2);
 
     // Rejections
     EXPECT_FALSE(qb_parse_url_command("quietbar://quit", &act, &val));
@@ -436,6 +442,8 @@ static void test_formatting_url_and_lock(void) {
     EXPECT_FALSE(qb_parse_url_command("quietbar://snooze/0m", &act, &val));
     EXPECT_FALSE(qb_parse_url_command("quietbar://avg/2h", &act, &val));
     EXPECT_FALSE(qb_parse_url_command("quietbar://bar/other", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://autovol", &act, &val));
+    EXPECT_FALSE(qb_parse_url_command("quietbar://autovol/maybe", &act, &val));
     EXPECT_FALSE(qb_parse_url_command("quietbar://limit/55%00", &act, &val));
     EXPECT_FALSE(qb_parse_url_command("https://example.com", &act, &val));
 
@@ -517,6 +525,206 @@ static void test_rolling_laeq_average(void) {
     EXPECT_EQ_INT(validSec, 0);
 }
 
+static void test_auto_volume_controller(void) {
+    QBAutoVolumeController c;
+    qb_autovol_init(&c);
+    double now = 100.0;
+    float vol = 0.60f;
+    float target = vol;
+
+    // 1. Brief 0.5s spike (< 0.75s attack hold) must NOT duck volume
+    for (int i = 0; i < 2; i++) {
+        now += 0.25;
+        QBAutoVolAction act = qb_autovol_step(&c, 74.0, 70.0, 0.25, now, 65, true, vol, &target);
+        EXPECT_EQ_INT(act, QBAutoVolActionNone);
+    }
+    EXPECT_FALSE(c.isDucking);
+
+    // Decay back to quiet resets attack hold cleanly
+    for (int i = 0; i < 4; i++) {
+        now += 0.25;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 50.0, 50.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    }
+
+    // 2. Sustained loud audio (72 dB over 65 dB limit) triggers proportional duck at 0.75s
+    QBAutoVolAction firstAct = QBAutoVolActionNone;
+    for (int i = 0; i < 3; i++) {
+        now += 0.25;
+        firstAct = qb_autovol_step(&c, 73.0, 72.0, 0.25, now, 65, true, vol, &target);
+    }
+    EXPECT_EQ_INT(firstAct, QBAutoVolActionLower);
+    EXPECT_TRUE(c.isDucking);
+    EXPECT_TRUE(c.hasCeiling);
+    EXPECT_NEAR(c.ceilingScalar, 0.60, 0.001);
+    // excess = 72 - (65 - 1) = 8 dB -> step = 8 * 0.014 = 0.112 -> target ~= 0.488
+    EXPECT_NEAR(target, 0.488, 0.01);
+    // Simulate slight hardware DAC quantization on read-back (must NOT trip manual override)
+    vol = target - 0.004f;
+    qb_autovol_note_app_volume(&c, vol);
+
+    // 3. Settling cooldown (1.0s): no second drop during next 0.75s even if still loud
+    for (int i = 0; i < 3; i++) {
+        now += 0.25;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 70.0, 69.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    }
+    // At +1.0s, second downward step fires
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 70.0, 69.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionLower);
+    EXPECT_TRUE(target < vol - 0.02f);
+    vol = target;
+    qb_autovol_note_app_volume(&c, vol);
+
+    // 4. Hysteresis deadband [59..65 dB) holds steady: neither ducks nor restores
+    for (int i = 0; i < 40; i++) { // 10 seconds at 61 dB
+        now += 0.25;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 61.5, 61.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    }
+    EXPECT_TRUE(c.isDucking);
+
+    // 5. Gentle restore: quiet (54 dB <= 59 dB) for 5s starts +3% steps every 2s up to 0.60 ceiling
+    // First test that fast spike (> limit - 2 = 63 dB) prevents premature restore
+    for (int i = 0; i < 16; i++) { // 4s quiet
+        now += 0.25;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 54.0, 54.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    }
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 64.0, 54.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    EXPECT_NEAR(c.quietHoldSec, 0.0, 0.001);
+
+    // Now sustain clean quiet (52 dB) until fully restored to original 0.60 ceiling
+    int restoreSteps = 0;
+    for (int i = 0; i < 160; i++) { // up to 40s at 4 Hz
+        now += 0.25;
+        QBAutoVolAction act = qb_autovol_step(&c, 52.0, 52.0, 0.25, now, 65, true, vol, &target);
+        if (act == QBAutoVolActionRestore) {
+            EXPECT_TRUE(target > vol);
+            EXPECT_TRUE(target <= 0.6001f); // Never boost above pre-ducked ceiling
+            vol = target;
+            qb_autovol_note_app_volume(&c, vol);
+            restoreSteps++;
+        }
+    }
+    EXPECT_TRUE(restoreSteps >= 4);
+    EXPECT_NEAR(vol, 0.60, 0.005);
+    EXPECT_FALSE(c.isDucking);
+
+    // 6. Manual Volume Down adopts new lower ceiling & never restores above it
+    vol = 0.60f;
+    qb_autovol_init(&c);
+    now = 300.0;
+    for (int i = 0; i < 4; i++) {
+        now += 0.25;
+        QBAutoVolAction act = qb_autovol_step(&c, 74.0, 74.0, 0.25, now, 65, true, vol, &target);
+        if (act == QBAutoVolActionLower) { vol = target; qb_autovol_note_app_volume(&c, vol); }
+    }
+    EXPECT_TRUE(c.isDucking);
+    // User presses F11 down to 30%
+    vol = 0.30f;
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 50.0, 50.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    EXPECT_FALSE(c.isDucking);
+    EXPECT_NEAR(c.ceilingScalar, 0.30, 0.001);
+    EXPECT_FALSE(qb_autovol_is_manual_paused(&c, now));
+    // Sustained quiet must NEVER restore back toward old 60%
+    for (int i = 0; i < 40; i++) {
+        now += 0.5;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 45.0, 45.0, 0.5, now, 65, true, vol, &target), QBAutoVolActionNone);
+    }
+
+    // 7. Manual Volume Up adopts new higher ceiling and pauses Auto Volume for 10s
+    vol = 0.55f; // User raises from 30% -> 55%
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 75.0, 75.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    EXPECT_NEAR(c.ceilingScalar, 0.55, 0.001);
+    EXPECT_TRUE(qb_autovol_is_manual_paused(&c, now + 5.0));
+    // During 10s pause, even loud sound does not fight the user
+    for (int i = 0; i < 18; i++) { // 9s at 2 Hz
+        now += 0.5;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 78.0, 78.0, 0.5, now, 65, true, vol, &target), QBAutoVolActionNone);
+    }
+    // After 10s pause expires, sustained loud sound resumes lowering smoothly from 55%
+    bool resumedLower = false;
+    for (int i = 0; i < 8; i++) {
+        now += 0.5;
+        if (qb_autovol_step(&c, 78.0, 78.0, 0.5, now, 65, true, vol, &target) == QBAutoVolActionLower) {
+            resumedLower = true;
+            vol = target;
+            qb_autovol_note_app_volume(&c, vol);
+            break;
+        }
+    }
+    EXPECT_TRUE(resumedLower);
+    EXPECT_TRUE(vol < 0.55f);
+
+    // 8. Floor (5%) + Fallback Warning Banner suppression & trigger
+    QBAlertTracker t;
+    qb_tracker_init(&t);
+    qb_autovol_init(&c);
+    now = 500.0;
+    vol = 0.14f;
+    // Warm up tracker quietly
+    for (int i = 0; i < 8; i++) {
+        now += 0.25;
+        qb_tracker_step_ex(&t, 50.0, 0.25, now, 60, true, false,
+                           qb_autovol_suppresses_warning(&c, true, now));
+        (void)qb_autovol_step(&c, t.fastDBA, t.slowDBA, 0.25, now, 60, true, vol, &target);
+    }
+    // Sustained 76 dB: Auto Volume steps down to 0.05 floor while suppressing warning initially,
+    // then once at floor for 3s, fallback warning triggers!
+    bool hitFloor = false;
+    bool fallbackWarned = false;
+    for (int i = 0; i < 40; i++) { // 10 seconds at 4 Hz
+        now += 0.25;
+        bool suppress = qb_autovol_suppresses_warning(&c, true, now);
+        qb_tracker_step_ex(&t, 76.0, 0.25, now, 60, true, false, suppress);
+        if (t.warningJustTriggered) {
+            EXPECT_TRUE(c.atFloor); // Warning must ONLY trigger after hitting floor
+            fallbackWarned = true;
+            break;
+        }
+        QBAutoVolAction act = qb_autovol_step(&c, t.fastDBA, t.slowDBA, 0.25, now, 60, true, vol, &target);
+        if (act == QBAutoVolActionLower) {
+            EXPECT_TRUE(target >= kQBAutoVolFloorScalar - 0.0001f);
+            vol = target;
+            qb_autovol_note_app_volume(&c, vol);
+        }
+        if (c.atFloor) hitFloor = true;
+    }
+    EXPECT_TRUE(hitFloor);
+    EXPECT_NEAR(vol, kQBAutoVolFloorScalar, 0.005);
+    EXPECT_TRUE(fallbackWarned);
+
+    // Enabling suppression clears an active warning cleanly
+    qb_tracker_step_ex(&t, 76.0, 0.25, now + 0.25, 60, true, false, true);
+    EXPECT_TRUE(t.warningJustCleared);
+    EXPECT_EQ_INT(t.state, QBMonitorStateElevated);
+
+    // 9. Starting below 5% floor (3%) must never raise volume on lower and marks atFloor
+    qb_autovol_init(&c);
+    vol = 0.03f;
+    now = 700.0;
+    for (int i = 0; i < 4; i++) {
+        now += 0.25;
+        EXPECT_EQ_INT(qb_autovol_step(&c, 75.0, 75.0, 0.25, now, 60, true, vol, &target), QBAutoVolActionNone);
+    }
+    EXPECT_TRUE(c.atFloor);
+    EXPECT_NEAR(target, 0.03, 0.001);
+    EXPECT_FALSE(qb_autovol_suppresses_warning(&c, true, now));
+
+    // 10. Manual Lower button helper & Session Reset (Standby / device switch)
+    qb_autovol_note_manual_lower(&c, 0.25f);
+    EXPECT_FALSE(c.isDucking);
+    EXPECT_FALSE(c.atFloor);
+    EXPECT_NEAR(c.ceilingScalar, 0.25, 0.001);
+
+    // canAct == false resets session completely
+    EXPECT_EQ_INT(qb_autovol_step(&c, 75.0, 75.0, 0.25, now + 0.25, 60, false, 0.25f, &target), QBAutoVolActionNone);
+    EXPECT_FALSE(c.hasCeiling);
+    EXPECT_FALSE(c.hasLastSet);
+    EXPECT_FALSE(c.isDucking);
+    EXPECT_FALSE(qb_autovol_suppresses_warning(&c, false, now + 0.25));
+}
+
 static void test_update_semver_and_headers(void) {
     EXPECT_TRUE(qb_is_version_newer("v1.1.0", "v1.0.0"));
     EXPECT_TRUE(qb_is_version_newer("v2.0.0", "v1.9.9"));
@@ -551,6 +759,7 @@ int main(void) {
     test_headphone_classifier();
     test_formatting_url_and_lock();
     test_rolling_laeq_average();
+    test_auto_volume_controller();
     test_update_semver_and_headers();
 
     if (gFailures > 0) {
