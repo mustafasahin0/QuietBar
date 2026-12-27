@@ -41,23 +41,23 @@ static const double kQBClearHysteresisDB       = 4.0;   // Drop below (limit - 4
 // Dynamic Auto Volume controller bounds & dynamics (Bidirectional Auto-Leveler)
 static const float  kQBAutoVolFloorScalar         = 0.05f;  // Never mute below 5% unless already lower
 static const float  kQBAutoVolMaxAutoScalar       = 0.80f;  // Max automatic boost ceiling (80%)
-static const float  kQBAutoVolMinDownStep         = 0.04f;  // 4% minimum downward step
-static const float  kQBAutoVolMaxDownStep         = 0.14f;  // 14% maximum single downward step
-static const float  kQBAutoVolDownGainPerDB       = 0.016f; // Proportional scalar drop per dB excess
+static const float  kQBAutoVolMinDownStep         = 0.05f;  // 5% minimum downward step
+static const float  kQBAutoVolMaxDownStep         = 0.18f;  // 18% maximum single downward step
+static const float  kQBAutoVolDownGainPerDB       = 0.020f; // Proportional scalar drop per dB excess
 static const double kQBAutoVolTargetMarginDB      = 2.0;    // Aim 2 dB below limit when stepping down
-static const double kQBAutoVolAttackHoldSec       = 0.75;   // Sustained time above limit before ducking
-static const double kQBAutoVolDownCooldownSec     = 0.9;    // Acoustic settling time between downward steps
-static const float  kQBAutoVolMinUpStep           = 0.03f;  // 3% minimum upward boost step
-static const float  kQBAutoVolMaxUpStep           = 0.06f;  // 6% maximum upward boost step
-static const float  kQBAutoVolUpGainPerDB         = 0.005f; // Gentle proportional scalar boost per dB deficit
-static const double kQBAutoVolBoostOffsetDB       = 8.0;    // Boost when slowDBA <= (limit - 8 dB)
+static const double kQBAutoVolAttackHoldSec       = 0.45;   // Sustained time above limit before ducking (>= 2 ticks)
+static const double kQBAutoVolDownCooldownSec     = 0.48;   // Acoustic settling time between downward steps (~0.5s)
+static const float  kQBAutoVolMinUpStep           = 0.04f;  // 4% minimum upward boost step
+static const float  kQBAutoVolMaxUpStep           = 0.08f;  // 8% maximum upward boost step
+static const float  kQBAutoVolUpGainPerDB         = 0.007f; // Proportional scalar boost per dB deficit
+static const double kQBAutoVolBoostOffsetDB       = 8.0;    // Boost when controlDBA <= (limit - 8 dB)
 static const double kQBAutoVolBoostFastMarginDB   = 3.0;    // Fast dBA must also be <= (limit - 3 dB)
-static const double kQBAutoVolBoostHoldSec        = 2.5;    // Sustained quiet time before boosting begins
-static const double kQBAutoVolUpCooldownSec       = 1.5;    // Settling time between upward boost steps
+static const double kQBAutoVolBoostHoldSec        = 0.95;   // Sustained quiet time before boosting begins (~1.0s)
+static const double kQBAutoVolUpCooldownSec       = 0.95;   // Settling time between upward boost steps (~1.0s)
 static const double kQBAutoVolResponseMinDB       = 0.8;    // Min room dB rise confirming live audio on boost
 static const double kQBAutoVolSilenceResumeDB     = 2.5;    // Fast dB rise above stall floor to resume boost
-static const double kQBAutoVolManualLowerPauseSec = 5.0;    // Brief pause if user raises during active duck
-static const double kQBAutoVolManualBoostPauseSec = 8.0;    // Pause boosting after user manually lowers volume
+static const double kQBAutoVolManualLowerPauseSec = 4.0;    // Brief pause if user raises during active duck
+static const double kQBAutoVolManualBoostPauseSec = 6.0;    // Pause boosting after user manually lowers volume
 static const float  kQBAutoVolExternalDeltaEps    = 0.012f; // Detect manual OS volume changes (>1.2%)
 
 typedef enum {

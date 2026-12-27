@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.1-universal.dmg"><strong>Download DMG (Universal · Apple Silicon &amp; Intel)</strong></a>
+  <a href="https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.2-universal.dmg"><strong>Download DMG (Universal · Apple Silicon &amp; Intel)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://mustafasahin0.github.io/QuietBar/"><strong>Live Website &amp; Interactive Demo</strong></a>
   &nbsp;·&nbsp;
@@ -50,7 +50,7 @@ Listening to a quiet podcast makes you turn up your speakers — then a loud tra
 
 - **True IEC 61672-1 A-Weighted Room dBA**: 3-section bilinear pre-warped biquad filter tuned dynamically to your mic's hardware sample rate, automatic **-12 dB near-field MacBook speaker compensation** (estimating ~1m room loudness when Built-in Speakers play), automatic macOS mic input-gain compensation, plus a `-25..+15 dB` manual calibration trim.
 - **Zero-Overhead Rolling Acoustic Average (`LAeq`)**: Static `2.4 KB` timestamped 1-second ring buffer computes true logarithmic energy averages across selectable **`30s` / `1m` / `5m`** windows (zero heap allocations, zero extra timers), shown in the menu bar by default (`Bar: Avg`, 1-click toggle to `Bar: Live`), in the popover, on the live meter bar, and in the warning HUD banner subtitle.
-- **Dynamic Auto Volume (Bidirectional Auto-Leveler)**: Optional 1-click toggle (`V` shortcut or `quietbar://autovol/on|off|toggle`) that smoothly lowers loud speakers (`-4%` to `-14%` per `0.9s`, `5%` floor) AND gently boosts quiet playing audio (`+3%` to `+6%` per `1.5s`, `80%` max cap) to keep loudness steady in `[limit − 8 dB, limit)`, with an acoustic Silence Guard that refuses to crank volume during dead air, manual-override respect, and fallback-only HUD banners — powered by a pure-C controller + event-driven HAL volume listener with zero extra timers or RAM/CPU overhead.
+- **Dynamic Auto Volume (Bidirectional Auto-Leveler)**: Optional 1-click toggle (`V` shortcut or `quietbar://autovol/on|off|toggle`) that smoothly lowers loud speakers (`-5%` to `-18%` per `0.5s`, `5%` floor) AND gently boosts quiet playing audio (`+4%` to `+8%` per `1.0s`, `80%` max cap) to keep loudness steady in `[limit − 8 dB, limit)`, with an acoustic Silence Guard that refuses to crank volume during dead air, manual-override respect, and fallback-only HUD banners — powered by a pure-C controller + event-driven HAL volume listener with zero extra timers or RAM/CPU overhead.
 - **Anti-Spam Sustained Alert Engine**: Distinguishes brief clicks/coughs from sustained loud music using 1.0s Slow weighting + a 3-second sustained trigger, 4 dB auto-clear hysteresis, and a 45-second post-dismiss cooldown.
 - **Menu Bar Red Pill + Floating HUD Warning Banner**: Non-activating top-right banner works even over full-screen video without stealing focus, featuring **1-click Lower Volume (-15%)**, **Snooze 15m**, and automatic dismissal once loudness drops.
 - **Quick Presets, Custom Slider & Automatic Night Quiet Hours**:
@@ -60,7 +60,7 @@ Listening to a quiet podcast makes you turn up your speakers — then a loud tra
 - **Auto (Playing) vs Always On**: Automatically monitors when speakers play (and whenever the popover is open so you can test thresholds live), or switch to **Always On** for external speakers/TV/room monitoring.
 - **Quick Menu Bar Shortcuts**: **Right-click / `⌥`-click / `⌃`-click** the menu bar readout to toggle 15-minute Snooze.
 - **`quietbar://` URL Automation**: Trigger controls from Apple Shortcuts, Raycast, Alfred, or Terminal (`quietbar://open`, `quietbar://preset/night`, `quietbar://limit/55`, `quietbar://snooze/30m`, `quietbar://resume`, `quietbar://mode/auto`, `quietbar://mode/always`, `quietbar://autovol/on|off|toggle`, `quietbar://avg/30s|1m|5m`, `quietbar://bar/live|avg`, `quietbar://lower`).
-- **Zero-Overhead Update Check**: Runs a single out-of-process `/usr/bin/curl` strict-HTTPS `HEAD` check (zero `CFNetwork`/`NSURLSession` in RAM) once after launch and on-demand from the popover footer (`v1.1.1 · Update`), opening GitHub Releases when a newer version is available.
+- **Zero-Overhead Update Check**: Runs a single out-of-process `/usr/bin/curl` strict-HTTPS `HEAD` check (zero `CFNetwork`/`NSURLSession` in RAM) once after launch and on-demand from the popover footer (`v1.1.2 · Update`), opening GitHub Releases when a newer version is available.
 
 ---
 
@@ -76,7 +76,7 @@ brew upgrade --cask quietbar
 ```
 
 ### Option 2: Download Release DMG
-1. Download [`QuietBar-1.1.1-universal.dmg`](https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.1-universal.dmg) from [Releases](https://github.com/mustafasahin0/QuietBar/releases/latest).
+1. Download [`QuietBar-1.1.2-universal.dmg`](https://github.com/mustafasahin0/QuietBar/releases/latest/download/QuietBar-1.1.2-universal.dmg) from [Releases](https://github.com/mustafasahin0/QuietBar/releases/latest).
 2. Open the DMG and drag **QuietBar** into **Applications**.
 
 > **First launch (unsigned open-source build):** Because this free project is ad-hoc signed rather than notarized with a paid Apple Developer account, macOS will ask you to approve it on first launch. Open **System Settings → Privacy & Security** and click **Open Anyway** (or right-click `QuietBar.app` → **Open**). Then click QuietBar in the menu bar and click **Allow Microphone Access**.
@@ -95,7 +95,7 @@ Other Make targets:
 - `make test` — run pure-C unit tests (IEC A-weighting, dBA calibration, alert state machine, Quiet Hours, rolling LAeq, URL parser, update checker)
 - `make icon` — regenerate `Resources/AppIcon.icns` & `docs/icon.png` from `scripts/make_icon.m`
 - `make preview` — regenerate `docs/preview.png` from `scripts/make_preview.m`
-- `make dmg` — build `dist/QuietBar-1.1.1-universal.dmg`
+- `make dmg` — build `dist/QuietBar-1.1.2-universal.dmg`
 - `make clean` — remove build artifacts
 
 ---

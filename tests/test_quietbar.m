@@ -532,12 +532,14 @@ static void test_auto_volume_controller(void) {
     float vol = 0.60f;
     float target = vol;
 
-    // 1. Brief 0.5s spike (< 0.75s attack hold) must NOT duck volume
-    for (int i = 0; i < 2; i++) {
-        now += 0.25;
-        QBAutoVolAction act = qb_autovol_step(&c, 74.0, 70.0, 0.25, now, 65, true, vol, &target);
-        EXPECT_EQ_INT(act, QBAutoVolActionNone);
-    }
+    // 1. Single transient clap (1 tick at 4 Hz or 2 Hz) must NOT duck volume
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 78.0, 56.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    EXPECT_FALSE(c.isDucking);
+    // Also verify single 0.5s (2 Hz) clap tick doesn't false-trigger due to 0.30s per-tick cap
+    qb_autovol_init(&c);
+    now += 0.50;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 78.0, 56.0, 0.50, now, 65, true, vol, &target), QBAutoVolActionNone);
     EXPECT_FALSE(c.isDucking);
 
     // Hold inside comfort band [57..65) decays attack hold without boosting or ducking
@@ -548,28 +550,26 @@ static void test_auto_volume_controller(void) {
     EXPECT_FALSE(c.isDucking);
     EXPECT_FALSE(c.isBoosting);
 
-    // 2. Sustained loud audio (72 dB over 65 dB limit) triggers proportional duck at 0.75s
+    // 2. Sustained loud audio (73 dB fast / 72 dB slow over 65 dB limit) triggers proportional duck at 0.50s
     QBAutoVolAction firstAct = QBAutoVolActionNone;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 2; i++) {
         now += 0.25;
         firstAct = qb_autovol_step(&c, 73.0, 72.0, 0.25, now, 65, true, vol, &target);
     }
     EXPECT_EQ_INT(firstAct, QBAutoVolActionLower);
     EXPECT_TRUE(c.isDucking);
-    // excess = 72 - (65 - 2) = 9 dB -> step = min(0.14, 9 * 0.016) = 0.14 -> target ~= 0.46
-    EXPECT_NEAR(target, 0.46, 0.01);
+    // controlDBA = 72.65, excess = 72.65 - (65 - 2) = 9.65 -> step = min(0.18, 9.65 * 0.020) = 0.18 -> target ~= 0.42
+    EXPECT_NEAR(target, 0.42, 0.01);
     // Slight hardware DAC quantization on read-back must NOT trip manual override
     vol = target - 0.004f;
     qb_autovol_note_app_volume(&c, vol);
 
-    // 3. Settling cooldown (0.9s): no second drop at +0.5s, fires at +1.0s
-    for (int i = 0; i < 2; i++) {
-        now += 0.25;
-        EXPECT_EQ_INT(qb_autovol_step(&c, 70.0, 69.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
-    }
-    now += 0.50;
-    EXPECT_EQ_INT(qb_autovol_step(&c, 70.0, 69.0, 0.50, now, 65, true, vol, &target), QBAutoVolActionLower);
-    EXPECT_TRUE(target < vol - 0.03f);
+    // 3. Settling cooldown (0.48s): no second drop at +0.25s, fires at +0.50s
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 70.0, 69.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
+    now += 0.25;
+    EXPECT_EQ_INT(qb_autovol_step(&c, 70.0, 69.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionLower);
+    EXPECT_TRUE(target < vol - 0.04f);
     vol = target;
     qb_autovol_note_app_volume(&c, vol);
 
@@ -580,7 +580,7 @@ static void test_auto_volume_controller(void) {
     double roomDB = 44.0;
     int boostSteps = 0;
     // Fast peak > limit - 3 (62 dB) must prevent premature boost
-    for (int i = 0; i < 8; i++) { // 2.0s quiet
+    for (int i = 0; i < 3; i++) { // 0.75s quiet (< 0.95s hold)
         now += 0.25;
         EXPECT_EQ_INT(qb_autovol_step(&c, roomDB, roomDB, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
     }
@@ -588,8 +588,8 @@ static void test_auto_volume_controller(void) {
     EXPECT_EQ_INT(qb_autovol_step(&c, 63.0, roomDB, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
     EXPECT_NEAR(c.quietHoldSec, 0.0, 0.001);
 
-    // Sustained quiet audio with realistic acoustic response (+3 dB per boost) smoothly climbs into [57..65)
-    for (int i = 0; i < 80; i++) { // up to 20s at 4 Hz
+    // Sustained quiet audio with realistic acoustic response smoothly climbs into [57..65) within seconds
+    for (int i = 0; i < 40; i++) { // 10s at 4 Hz
         now += 0.25;
         QBAutoVolAction act = qb_autovol_step(&c, roomDB, roomDB, 0.25, now, 65, true, vol, &target);
         if (act == QBAutoVolActionBoost) {
@@ -598,11 +598,11 @@ static void test_auto_volume_controller(void) {
             float delta = target - vol;
             vol = target;
             qb_autovol_note_app_volume(&c, vol);
-            roomDB += (double)delta * 55.0; // ~3.3 dB per 6% speaker boost
+            roomDB += (double)delta * 55.0;
             boostSteps++;
         }
     }
-    EXPECT_TRUE(boostSteps >= 4);
+    EXPECT_TRUE(boostSteps >= 3);
     EXPECT_TRUE(vol > 0.50f);
     EXPECT_TRUE(roomDB > 57.0 && roomDB < 65.0);
     EXPECT_FALSE(c.isBoosting); // Settled cleanly inside [57..65) comfort zone
@@ -612,7 +612,7 @@ static void test_auto_volume_controller(void) {
     now = 300.0;
     vol = 0.45f;
     int silentBoosts = 0;
-    for (int i = 0; i < 80; i++) { // 20s of dead air
+    for (int i = 0; i < 40; i++) { // 10s of dead air
         now += 0.25;
         QBAutoVolAction act = qb_autovol_step(&c, 32.0, 32.0, 0.25, now, 65, true, vol, &target);
         if (act == QBAutoVolActionBoost) {
@@ -623,11 +623,11 @@ static void test_auto_volume_controller(void) {
     }
     EXPECT_EQ_INT(silentBoosts, 2);
     EXPECT_TRUE(c.silenceStalled);
-    EXPECT_TRUE(vol < 0.56f); // Never blasted to 80% during silence!
-    // Once real audio resumes (+3 dB above 32 dB floor -> 35 dB), silence guard clears and boosts resume
+    EXPECT_TRUE(vol < 0.58f); // Never blasted to 80% during silence!
+    // Once real audio resumes (+4 dB above 32 dB floor -> 36 dB), silence guard clears and boosts resume
     bool resumedAfterAudio = false;
     double liveAfterSilence = 36.0;
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < 12; i++) {
         now += 0.25;
         QBAutoVolAction act = qb_autovol_step(&c, liveAfterSilence, liveAfterSilence, 0.25, now, 65, true, vol, &target);
         if (act == QBAutoVolActionBoost) {
@@ -644,16 +644,13 @@ static void test_auto_volume_controller(void) {
     qb_autovol_init(&c);
     now = 400.0;
     vol = 0.45f;
-    // Initialize baseline at 45% (not ducking)
     EXPECT_EQ_INT(qb_autovol_step(&c, 55.0, 55.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
-    // User cranks F12 up to 78% -> room jumps to 74 dB (> 65 dB)
     vol = 0.78f;
     now += 0.25;
     EXPECT_EQ_INT(qb_autovol_step(&c, 74.0, 74.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
-    EXPECT_FALSE(qb_autovol_is_manual_paused(&c, now)); // Zero pause when NOT fighting an active duck!
-    // Caught within 0.75s!
+    EXPECT_FALSE(qb_autovol_is_manual_paused(&c, now));
     bool caughtFast = false;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         now += 0.25;
         if (qb_autovol_step(&c, 74.0, 74.0, 0.25, now, 65, true, vol, &target) == QBAutoVolActionLower) {
             caughtFast = true;
@@ -665,19 +662,19 @@ static void test_auto_volume_controller(void) {
     EXPECT_TRUE(caughtFast);
     EXPECT_TRUE(c.isDucking);
 
-    // 7. Manual Volume Up WHILE actively ducking pauses lowering briefly (5s) so we don't fight fingers
+    // 7. Manual Volume Up WHILE actively ducking pauses lowering briefly (4s) so we don't fight fingers
     vol = 0.75f;
     now += 0.25;
     EXPECT_EQ_INT(qb_autovol_step(&c, 74.0, 74.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
     EXPECT_TRUE(qb_autovol_is_manual_paused(&c, now + 2.0));
     EXPECT_FALSE(qb_autovol_suppresses_warning(&c, true, now + 2.0));
-    for (int i = 0; i < 16; i++) { // 4s inside 5s pause
+    for (int i = 0; i < 12; i++) { // 3s inside 4s pause
         now += 0.25;
         EXPECT_EQ_INT(qb_autovol_step(&c, 75.0, 75.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
     }
-    now += 1.5; // Past 5s pause
+    now += 1.5; // Past 4s pause
     bool resumedLower = false;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         now += 0.25;
         if (qb_autovol_step(&c, 75.0, 75.0, 0.25, now, 65, true, vol, &target) == QBAutoVolActionLower) {
             resumedLower = true;
@@ -686,11 +683,11 @@ static void test_auto_volume_controller(void) {
     }
     EXPECT_TRUE(resumedLower);
 
-    // 8. Manual Volume Down pauses auto-boosting for 8s (doesn't immediately fight user turning it down)
+    // 8. Manual Volume Down pauses auto-boosting for 6s (doesn't immediately fight user turning it down)
     qb_autovol_note_manual_lower(&c, 0.30f, now);
-    EXPECT_TRUE(qb_autovol_is_manual_paused(&c, now + 4.0));
+    EXPECT_TRUE(qb_autovol_is_manual_paused(&c, now + 3.0));
     vol = 0.30f;
-    for (int i = 0; i < 24; i++) { // 6s quiet inside 8s boost pause
+    for (int i = 0; i < 16; i++) { // 4s quiet inside 6s boost pause
         now += 0.25;
         EXPECT_EQ_INT(qb_autovol_step(&c, 44.0, 44.0, 0.25, now, 65, true, vol, &target), QBAutoVolActionNone);
     }

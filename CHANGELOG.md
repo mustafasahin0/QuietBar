@@ -2,6 +2,14 @@
 
 All notable changes to **QuietBar** are documented in this file.
 
+## [1.1.2] - 2026-12-26
+
+### Improved
+- **~3× faster Auto Volume response**: Switched the Auto Volume control input from pure `1.0s` Slow weighting to a responsive blended level (`0.65 * fastDBA + 0.35 * slowDBA`) so loudness jumps react in `~0.5–1.0s` (`-5%` to `-18%` every `0.5s`) and quiet audio begins lifting in `~1.0–1.2s` (`+4%` to `+8%` every `1.0s`), while still requiring `≥ 2` consecutive ticks so single claps never false-trigger.
+- Tightened manual override pauses (`4s` when overriding an active duck, `6s` on boosting after manual Volume Down) and aligned the acoustic Silence Guard to the faster blended level — with zero extra CPU, timers, or memory overhead.
+
+**Assets**: `QuietBar-1.1.2-universal.dmg` (macOS 13+ Apple Silicon & Intel, 1.6 MB) · `SHA256SUMS.txt`
+
 ## [1.1.1] - 2026-12-26
 
 ### Improved & Fixed

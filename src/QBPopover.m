@@ -89,7 +89,7 @@ static const NSRect kUpdateRect      = {{156.0, 4.0},  {110.0, 18.0}};
         _snap.menuBarShowsAvg = true;
         _snap.quietStartHour = kQBDefaultQuietStartHr;
         _snap.quietEndHour = kQBDefaultQuietEndHr;
-        strlcpy(_snap.versionText, "v1.1.1", sizeof(_snap.versionText));
+        strlcpy(_snap.versionText, "v1.1.2", sizeof(_snap.versionText));
     }
     return self;
 }

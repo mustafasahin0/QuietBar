@@ -246,6 +246,13 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
 // Lifecycle & HAL Listeners
 // -----------------------------------------------------------------------------
 
+static void qb_cancel_grace(dispatch_source_t __strong *t) {
+    if (t && *t) {
+        dispatch_source_cancel(*t);
+        *t = nil;
+    }
+}
+
 - (void)start {
     if (_started) return;
     _started = YES;
@@ -259,7 +266,7 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
 - (void)stop {
     if (!_started) return;
     _started = NO;
-    [self cancelStopGraceTimer];
+    qb_cancel_grace(&_stopGraceTimer);
     [self stopCapture];
     [self removeOutputListeners];
     [self removeSystemListeners];
@@ -267,7 +274,7 @@ static OSStatus qb_input_io_proc(AudioObjectID inDevice,
 
 - (void)handleSystemWillSleep {
     _sleeping = YES;
-    [self cancelStopGraceTimer];
+    qb_cancel_grace(&_stopGraceTimer);
     [self stopCapture];
     _standbyReason = QBStandbyReasonSleeping;
     if (self.onStateChanged) self.onStateChanged();
@@ -723,13 +730,6 @@ static BOOL qb_query_input_stream_format(AudioObjectID dev, AudioStreamBasicDesc
 // Event-Driven Capture Start / Stop (0.0% Idle CPU)
 // -----------------------------------------------------------------------------
 
-- (void)cancelStopGraceTimer {
-    if (_stopGraceTimer) {
-        dispatch_source_cancel(_stopGraceTimer);
-        _stopGraceTimer = nil;
-    }
-}
-
 - (void)evaluateCaptureStateImmediate:(BOOL)immediateStop {
     if (!_started) return;
 
@@ -738,7 +738,7 @@ static BOOL qb_query_input_stream_format(AudioObjectID dev, AudioStreamBasicDesc
 
     if (_sleeping) {
         _standbyReason = QBStandbyReasonSleeping;
-        [self cancelStopGraceTimer];
+        qb_cancel_grace(&_stopGraceTimer);
         [self stopCapture];
         goto notify;
     }
@@ -746,7 +746,7 @@ static BOOL qb_query_input_stream_format(AudioObjectID dev, AudioStreamBasicDesc
     [self refreshPermissionStatus];
     if (_permissionStatus != QBMicPermissionAuthorized) {
         _standbyReason = QBStandbyReasonPermissionRequired;
-        [self cancelStopGraceTimer];
+        qb_cancel_grace(&_stopGraceTimer);
         [self stopCapture];
         goto notify;
     }
@@ -770,7 +770,7 @@ static BOOL qb_query_input_stream_format(AudioObjectID dev, AudioStreamBasicDesc
     }
 
     if (wantsCapture) {
-        [self cancelStopGraceTimer];
+        qb_cancel_grace(&_stopGraceTimer);
         if (!_isCapturing) {
             if ([self startCapture]) {
                 _standbyReason = QBStandbyReasonNone;
@@ -784,7 +784,7 @@ static BOOL qb_query_input_stream_format(AudioObjectID dev, AudioStreamBasicDesc
         _standbyReason = reason;
         if (_isCapturing) {
             if (immediateStop) {
-                [self cancelStopGraceTimer];
+                qb_cancel_grace(&_stopGraceTimer);
                 [self stopCapture];
             } else if (!_stopGraceTimer) {
                 // 3.0s grace period avoids flapping the mic between podcast chapters or tracks
@@ -797,7 +797,7 @@ static BOOL qb_query_input_stream_format(AudioObjectID dev, AudioStreamBasicDesc
                 dispatch_source_set_event_handler(t, ^{
                     __strong typeof(weakSelf) s = weakSelf;
                     if (!s) return;
-                    [s cancelStopGraceTimer];
+                    qb_cancel_grace(&s->_stopGraceTimer);
                     [s evaluateCaptureStateImmediate:YES];
                 });
                 _stopGraceTimer = t;
